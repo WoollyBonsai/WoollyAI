@@ -1,0 +1,56 @@
+# 03 Tech and Coding — Programming, AI, AST parsing, MCP, A2A, debugging
+We should isolate every operating system dependency behind a clean adapter interface.
+The safety gate parses every shell command into an abstract syntax tree before execution.
+Never allow command substitution inside dollar parentheses to bypass the Tier two check.
+Enforce a strict GBNF grammar or JSON schema on llama server tool calls.
+Keep the local Whisper model on CPU int eight so eight gigabytes of VRAM stay free for Qwen.
+Configure context length to eight thousand one hundred ninety two tokens for fast tool dispatch.
+Let us write an adversarial unit test covering piped curl to bash and nested subshells.
+Check why the WebSocket client disconnected with error code one thousand six.
+The state machine transitions from PLAN to TOOL_CALL, then SCHEMA_VALIDATE, then SAFETY_GATE.
+Store long term notes and verified command recipes inside SQLite FTS5 for rapid retrieval.
+Truncate oversized stdout and stderr cleanly so the context window never overflows.
+If two consecutive local tool calls fail, ask the user before escalating to an external brain.
+Register our built in Model Context Protocol server over standard input and output.
+Verify that the Agent Card JSON is served cleanly at dot well known slash agent card dot json.
+Merge the trained LoRA adapter weights in float thirty two before converting to CTranslate2 FP16.
+Measure the baseline word error rate on the held out validation split before fine tuning.
+Always preserve two hundred fifty milliseconds of padding around Silero VAD speech boundaries.
+Normalize the twenty four kilohertz TTS audio clips to minus twenty LUFS using FFmpeg loudnorm.
+Ensure default keyboard focus sits on Deny Cancel rather than Approve Once in the confirmation card.
+Use LayerShellQt on KDE Plasma six Wayland so the notch anchors flush to the top center edge.
+When the notch is in idle state, enable click through input transparency so it never steals focus.
+Write an asynchronous Python generator that streams microphone RMS decibels twenty times per second.
+Check the schema validation error: field tier must be an integer between zero and two.
+Refactor the duplicate subprocess helper into a shared core execution utility.
+Why did PySide6 fail to load the system KDE Wayland plugin? Let us inspect the Qt version mismatch.
+Add a mock audio backend so continuous integration tests run without physical microphone hardware.
+Inspect the race condition when stopping the pipewire capture thread mid chunk.
+Verify that utt_00001 dot wav is never overwritten even after restarting the recording studio.
+The A2A task entered input required state waiting for explicit user approval.
+Serialize every safety decision, timestamp, and exit code into audit dot jsonl.
+Compare Q4_K_M quantization against UD_Q4_K_XL on tool calling accuracy and latency.
+Disable reasoning tokens with chat template kwargs enable thinking false for instant responses.
+Check whether onnxruntime is running Silero VAD on the CPU execution provider.
+Bound the agent loop at a maximum of six steps and break repeated identical tool calls.
+Add a toggle button in the system tray to switch offline only lock on and off.
+Keep the UI binary completely free of AI logic and shell execution code.
+Document the exact porting steps for macOS NSWindow and Windows Win32 topmost adapters.
+Let us profile memory usage across the daemon and notch UI after twenty turns.
+Make sure the manifest CSV writer uses atomic temporary file replacement.
+Validate every audio clip duration so zero empty or over thirty second files reach Kaggle.
+Inspect the QML spring animation parameters for smooth sixty frames per second transitions.
+Ensure the dual transcript editor keeps Whisper canonical text separate from TTS phonetic text.
+Wrap approved Tier two commands in pkexec so native Polkit handles root authentication.
+Debug why FFmpeg exited with non zero status when normalizing a short clip.
+Check the JSON RPC request ID matching between the MCP client and server.
+Verify that external MCP servers loaded from mcp_servers dot json still pass the local Safety Gate.
+Run a quick smoke test against the local llama server completions endpoint.
+Add type annotations and concise docstrings to every public adapter class.
+Check if the dual Xeon server on the local network is reachable for Whisper offloading.
+Confirm there are zero hardcoded API keys or credentials anywhere in the repository.
+Let us trace the stack trace from the Pydantic validation failure in tool arguments.
+Verify that escaping quotes inside bash dash c does not trick our recursive parser.
+Test the silent quick chat input box inside the expanded response card.
+Inspect how the audio level bars decay smoothly between voiced syllables.
+Everything in the core pipeline is deterministic, auditable, and strictly offline by default.

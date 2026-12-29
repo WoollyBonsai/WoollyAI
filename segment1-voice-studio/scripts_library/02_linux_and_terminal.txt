@@ -1,0 +1,56 @@
+# 02 Linux and Terminal — Real Fedora/Linux commands, paths, flags, systemd, git, docker
+Run ls dash l a inside slash home slash woolly slash Work.
+Check disk space with df dash h and memory usage with free dash h.
+Show the current git status and the last five commits using git log dash n five.
+Inspect the system logs using journalctl dash u woolly dash daemon dash n fifty.
+Run systemctl dash dash user status llama dash server dot service.
+Restart the PipeWire audio service cleanly with systemctl dash dash user restart pipewire.
+Search recursively for safety gate references using rg dash n SafetyGate.
+Check which NVIDIA driver and CUDA version are active via nvidia dash smi.
+Inspect listening TCP sockets using ss dash tulpn pipe grep eight zero eight zero.
+Show the contents of slash etc slash os dash release to verify the Fedora version.
+Check available Fedora updates using sudo dnf check dash update.
+Install the development headers with sudo dnf install qt6 dash qtbase dash devel.
+Stage only the modified Python files with git add dash u and show git diff dash dash staged.
+Create a new feature branch named feat slash notch dash animations using git checkout dash b.
+Check running Python processes using ps aux pipe grep python3.
+List active Docker containers with docker ps dash a and check docker compose logs.
+Inspect network interfaces and local IP addresses using ip dash br addr.
+Check CPU temperature and frequency with sensors and lscpu.
+Verify FFmpeg codecs and supported audio formats with ffmpeg dash version.
+Tail the agent audit log using tail dash f data slash agent_memory slash audit dot jsonl.
+Find all wav files modified in the last twenty four hours inside data slash voice_dataset.
+Check file permissions on scripts slash setup_fedora_kde dot sh using stat.
+Make the bootstrap script executable by running chmod plus x scripts slash setup_fedora_kde dot sh.
+Inspect the PipeWire default audio source using pactl get dash default dash source.
+List all recorded PipeWire audio sources with pactl list short sources.
+Compare two configuration files cleanly using diff dash u config dot toml config dot example dot toml.
+Create a compressed tarball backup using tar dash czvf backup dot tar dot gz data slash.
+Check which binary is resolved for python3 and uv using command dash v.
+Print the current working directory with pwd and inspect environment variables with env.
+Run pytest dash v dash k safety inside segment two notch agent.
+Check systemd user timers with systemctl dash dash user list dash timers.
+Inspect firewall zones and open ports with sudo firewall dash cmd dash dash list dash all.
+Verify the SHA two fifty six checksum of the downloaded GGUF model file.
+Monitor real time GPU memory usage with watch dash n one nvidia dash smi.
+Check Wayland session variables including XDG_SESSION_TYPE and WAYLAND_DISPLAY.
+Search for large directories over one gigabyte using du dash h dash dash max dash depth equals one.
+Check whether port eight seven six six is already bound by another process.
+Show the full process tree using pstree dash p to confirm the daemon started cleanly.
+Test local HTTP health endpoint with curl dash s http colon slash slash one two seven dot zero dot zero dot one colon eight zero eight zero slash health.
+Clean untracked build artifacts carefully after running git status dash dash ignored.
+Display the top ten memory consuming processes sorted by RSS using ps.
+Verify that pkexec triggers the native KDE Polkit authentication dialog.
+Export the local environment variable CUDA_VISIBLE_DEVICES equals zero.
+Run cmake dash B build dash G Ninja inside the notch UI directory.
+Compile the Qt6 binary with cmake dash dash build build dash j eight.
+Check shared library dependencies of woolly dash notch dash ui using ldd.
+Inspect D-Bus services on the session bus with qdbus org dot woolly dot NotchAgent.
+Test recording four seconds of raw forty eight kilohertz mono audio via pw dash record.
+Check USB microphones currently recognized by ALSA using arecord dash l.
+Verify that offline_only_lock is set to true inside config dot toml.
+Count lines across all Python source files with find dot dash name star dot py pipe xargs wc dash l.
+Inspect open file descriptors of the daemon process via lsof.
+Show the kernel version and machine architecture using uname dash a.
+Flush standard output and check exit status dollar question mark after running tests.
+Shut down the local test server cleanly with Ctrl C or SIGTERM.

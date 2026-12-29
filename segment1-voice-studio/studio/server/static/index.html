@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Woolly Voice Studio — Karaoke Dataset Recorder</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="/assets/logo.svg" alt="Woolly Logo" class="brand-logo" />
+        <div>
+          <h1>Woolly Voice Studio</h1>
+          <span class="subtitle" id="backendBadge">Native 48 kHz PCM</span>
+        </div>
+      </div>
+
+      <div class="stats-bar">
+        <div class="stat">
+          <span class="stat-label">Recorded</span>
+          <span class="stat-value" id="statDuration">0.0 min</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Clips (Train/Val)</span>
+          <span class="stat-value" id="statClips">0 (0 / 0)</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Pack Progress</span>
+          <span class="stat-value" id="statPack">0 / 0</span>
+        </div>
+      </div>
+
+      <div class="controls-bar">
+        <select id="deviceSelect" title="Audio Input Device"></select>
+        <select id="packSelect" title="Script Pack"></select>
+        <label class="toggle-chip" title="Force all clips in this session into the validation split">
+          <input type="checkbox" id="valSessionToggle" />
+          <span>Val Session</span>
+        </label>
+        <button id="calibrateBtn" class="btn btn-secondary">5s Mic Check</button>
+        <label class="btn btn-secondary file-btn">
+          Import .txt
+          <input type="file" id="importPackInput" accept=".txt" hidden />
+        </label>
+        <button id="exportKaggleBtn" class="btn btn-accent">Export Kaggle Zip</button>
+      </div>
+    </header>
+
+    <div id="calibrationBanner" class="banner hidden"></div>
+
+    <main class="stage">
+      <section class="teleprompter-card">
+        <div class="line-meta">
+          <span id="lineCounter">Line 1 of 1</span>
+          <div class="pacing-controls">
+            <label class="toggle-chip">
+              <input type="checkbox" id="pacingToggle" checked />
+              <span>Pacing Guide</span>
+            </label>
+            <input type="range" id="pacingWpm" min="60" max="180" value="115" title="Visual guide WPM (never cuts off recording)" />
+            <span id="pacingWpmLabel">115 WPM</span>
+          </div>
+        </div>
+
+        <div id="currentLine" class="current-line">Loading script pack...</div>
+
+        <div id="pacingBarWrap" class="pacing-bar-wrap">
+          <div id="pacingBar" class="pacing-bar"></div>
+        </div>
+
+        <div id="nextLine" class="next-line">Next: ...</div>
+      </section>
+
+      <section class="meter-row">
+        <div class="meter-card">
+          <div class="meter-header">
+            <span>Mic Input Level (Ideal: -18 to -6 dBFS)</span>
+            <span id="dbfsReadout" class="mono">-96.0 dBFS</span>
+          </div>
+          <div class="meter-track">
+            <div class="ideal-zone"></div>
+            <div id="meterFill" class="meter-fill"></div>
+          </div>
+          <div id="clipAlert" class="clip-alert hidden">CLIPPING DETECTED — Lower input gain slightly</div>
+        </div>
+
+        <div class="timer-card">
+          <span class="stat-label">Clip Timer (Max 30s)</span>
+          <span id="clipTimer" class="clip-timer mono">00:00.0</span>
+          <span id="timerHint" class="timer-hint">Natural pace — never auto-stopped</span>
+        </div>
+      </section>
+
+      <section class="action-row">
+        <button id="recBtn" class="btn btn-record">Record <kbd>Space</kbd></button>
+        <button id="playbackBtn" class="btn btn-secondary" disabled>Play Trimmed <kbd>P</kbd></button>
+        <button id="retakeBtn" class="btn btn-secondary" disabled>Retake <kbd>R</kbd></button>
+        <button id="skipBtn" class="btn btn-secondary">Skip <kbd>S</kbd></button>
+        <button id="flagBtn" class="btn btn-warn" disabled>Flag Bad <kbd>F</kbd></button>
+        <button id="acceptBtn" class="btn btn-primary" disabled>Accept &amp; Save <kbd>Enter</kbd></button>
+      </section>
+
+      <section id="reviewPanel" class="review-panel hidden">
+        <div class="review-header">
+          <h3>Post-Take Review &amp; Silero VAD Trim</h3>
+          <span id="vadSummary" class="mono"></span>
+        </div>
+        <canvas id="waveformCanvas" width="980" height="120"></canvas>
+        <div class="legend">
+          <span><i class="dot dot-trimmed"></i> Auto-trimmed silence</span>
+          <span><i class="dot dot-kept"></i> Retained speech (+250 ms pad)</span>
+        </div>
+
+        <div class="transcript-grid">
+          <label>
+            <span>Whisper Target Text (canonical intended English / command)</span>
+            <textarea id="whisperText" rows="2"></textarea>
+          </label>
+          <label>
+            <span>TTS Transcript Override (optional spoken / phonetic phrasing)</span>
+            <textarea id="ttsText" rows="2"></textarea>
+          </label>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

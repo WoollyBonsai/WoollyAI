@@ -1,0 +1,56 @@
+# 04 Expressive Stories — Varied pacing, punctuation, questions, emphasis for TTS prosody
+Wait a second—did you hear that faint hum coming from the server rack?
+Slow down, take a deep breath, and read each word at your own comfortable pace.
+Honestly, building software that works completely offline feels surprisingly liberating!
+Could this tiny pill at the top of the screen really replace five separate desktop widgets?
+First, check the wiring; second, check the power supply; third, check the logs!
+"No shortcuts," she whispered, "we verify every single assumption before shipping."
+At midnight, the workshop went quiet except for the steady whirr of the cooling fans.
+Wait—why did the temperature jump from thirty seven degrees to seventy four in two seconds?
+Oh! That explains everything: the cable was plugged into the wrong port the entire time.
+Between you and me, patience matters far more than speed when recording a clean voice dataset.
+Have you ever noticed how crisp a room sounds right after the rain stops outside?
+Stop! Do not hit Enter yet until you double check the directory path on screen.
+Step by step, line by line, the entire system began to click together seamlessly.
+Why? Because every boundary had a clear contract, and every failure had an honest message.
+Listen carefully: the difference between minus eighteen decibels and minus two is huge!
+"Hold on," I said, leaning closer to the microphone, "let us try that sentence one more time."
+Some days fly by in a blur of terminals and green test suites; other days test your resolve.
+Really?! Two hundred twenty sentences recorded cleanly in a single week?
+Keep your shoulders relaxed, pause briefly before commas, and let the final consonant land softly.
+When the lights dimmed across the valley, only the blue indicator glowed on the desk.
+Is it faster to ask the local model directly, or type a quick command in the notch?
+Actually, both work great—especially when you can switch silently at any moment!
+Look closely at the waveform: notice how the quiet padding protects the final breath.
+No cloud servers, no hidden telemetry, no surprises—just your machine doing real work for you.
+Whoa, look at that validation error rate drop after the second training epoch!
+Let me think for a moment... yes, Tuesday afternoon works much better than Monday morning.
+Could we make the transition even smoother, like water gliding over dark glass?
+Careful now! A single misplaced flag in a shell command can change everything.
+"Trust, but verify," became the golden rule for every automated action on the desktop.
+Sometimes the simplest solution—a plain text file and a clean script—outlasts every trend.
+Did the timer already ring, or was that just a notification from the build runner?
+Take your time; there is no countdown timer forcing you to rush through this line.
+What a relief! Every single adversarial safety test turned green on the first full run.
+Upward and onward: let us test the next pack, check the levels, and save a clean take.
+Remember to smile slightly on bright sentences—it genuinely changes the warmth of your voice!
+Wait... was that a slight echo from the far wall, or just the fan spinning up?
+"Ready whenever you are," the assistant replied, pulsing gently along the top edge.
+Three, two, one—and notice how calm and steady the audio meter remains throughout.
+Never underestimate how helpful a well-placed pause can be for clarity and rhythm.
+How strange that a machine sitting quietly on a desk can learn to understand your unique voice!
+Let us finish strong: articulate clearly, keep the volume balanced, and save this final take.
+One small step at a time, we turn noisy raw ideas into dependable tools.
+Wait—before we wrap up, did we check whether the validation split has enough variety?
+Yes! Look at the variety of questions, exclamations, pauses, and steady narration right here.
+Ah, that soft click means the recording stopped cleanly with plenty of headroom left.
+Speak naturally, as if you are explaining an interesting puzzle to a good friend nearby.
+Why rush when clarity is what makes every future transcription effortless?
+"All systems nominal," announced the status card, glowing faintly against the dark screen.
+Notice the gentle rise at the end of a question, versus the firm drop at the end of a statement.
+Good posture, steady breathing, and a consistent distance from the mic work wonders.
+What happens if I speak a little softer here, then project clearly on the very next phrase?
+Even a quiet whisper carries detail when the room floor sits below minus fifty decibels!
+Let us double check the playback just to be completely certain nothing clipped at the end.
+Wonderful—that take sounded natural, balanced, and crisp from start to finish.
+End of starter pack four; thank you for lending your voice to Woolly Local AI!

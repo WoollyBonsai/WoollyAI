@@ -1,0 +1,56 @@
+# 01 Daily Conversation — Everyday assistant queries, greetings, scheduling, numbers
+Good morning Woolly, what is on my calendar for today?
+Hey Woolly, set a fifteen minute timer for my coffee break.
+Can you remind me at four thirty PM to review the pull request?
+What is the current weather forecast and temperature outside?
+Please convert two hundred fifty megabytes into gigabytes.
+How many days are left until the end of December?
+Read back my top three priorities for this afternoon.
+Add milk, whole grain bread, and olive oil to my shopping list.
+Draft a polite reply saying I will join the meeting in ten minutes.
+What time is it right now in Tokyo, London, and New York?
+Calculate eighteen percent tip on a dinner bill of sixty four dollars.
+Tell me a quick summary of my unread notes from yesterday.
+Remind me to back up the external drive every Friday evening.
+Check if I left any open tasks in my workspace folder.
+Turn on do not disturb mode for the next two hours.
+Please open my notes file and append a quick reminder about the dentist.
+How long will it take to drive forty five miles at sixty miles per hour?
+Spell check the paragraph I just copied to the clipboard.
+Give me three concise bullet points summarizing this article.
+Set an alarm for seven fifteen tomorrow morning.
+What is the square root of one thousand twenty four?
+Compare the prices of twenty four dollars and ninety nine cents versus thirty two dollars.
+Remind me to call mom at six o'clock sharp tonight.
+Help me brainstorm five short names for a local automation tool.
+Check my battery percentage and estimated remaining time.
+Save a note that the router password was updated on Tuesday.
+Translate the phrase thank you very much into Japanese and Spanish.
+Count how many lines are inside my todo list document.
+Show me the list of applications currently using the network.
+Can you mute system notifications while I am recording audio?
+What is forty two multiplied by nineteen?
+Find the note where I wrote down the printer IP address.
+Summarize my progress from this week into three clear sentences.
+Schedule a weekly reminder to clean up the downloads folder.
+Tell me the current date, day of the week, and week number.
+Search my saved recipes for the quick pasta sauce instructions.
+List the five largest files sitting in my home directory.
+How much free disk space do I have left on the main drive?
+Write down an idea for improving the morning briefing script.
+Please lower the screen brightness slightly and keep it steady.
+What was the last command I asked you to run five minutes ago?
+Convert ninety eight point six degrees Fahrenheit into Celsius.
+Create a quick checklist for packing my laptop, charger, and microphone.
+Let me know when my local build finishes compiling.
+Repeat that last number slowly so I can write it down accurately.
+Check whether the local server is responding on port eight thousand eighty.
+Add a reminder to renew the domain name before the fifteenth of next month.
+Give me a quick sanity check on whether this email sounds clear and friendly.
+List all reminders I marked as urgent this week.
+What is the difference between UTC and Eastern Standard Time right now?
+Open a blank scratch note titled Weekend Hardware Upgrades.
+Read out the three steps in my deployment checklist.
+Thank you, that was exactly what I needed.
+Take a quick pause and wait until I press record again.
+Everything sounds good, let us move on to the next task.

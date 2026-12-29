@@ -1,0 +1,301 @@
+"""Woolly Local AI — Segment 2 Local Agent Daemon.
+
+Runs 100% locally on 127.0.0.1 by default:
+- WebSocket UI server (`ws://127.0.0.1:8766`)
+- A2A Agent Card & task server (`http://127.0.0.1:8767`)
+- Voice I/O (PipeWire + Silero VAD auto-stop + faster-whisper CPU int8)
+- Deterministic State Machine + AST Safety Gate + SQLite FTS5 Memory + Audit Log
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import uvicorn
+import websockets
+from websockets.asyncio.server import ServerConnection
+
+ROOT_DIR = Path(__file__).resolve().parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from woolly_agent.a2a.server import A2ABrainClient, create_a2a_app
+from woolly_agent.adapters.audio_input import AudioInputAdapter, create_audio_input_adapter
+from woolly_agent.adapters.privilege import LinuxPolkitAdapter
+from woolly_agent.agent.state_machine import AgentOrchestrator
+from woolly_agent.agent.tools import ToolRegistry
+from woolly_agent.config import AgentConfig, load_config
+from woolly_agent.llm.llama_client import LlamaServerClient, LLMClient
+from woolly_agent.memory.audit import AuditLogger
+from woolly_agent.memory.store import TieredMemoryStore
+from woolly_agent.safety_gate import SafetyGate
+from woolly_agent.voice_io.stt import STTProvider, SileroStreamVAD, create_stt_provider
+from woolly_agent.voice_io.tts import DisabledTTSProvider
+
+
+class WoollyDaemon:
+    def __init__(
+        self,
+        cfg: AgentConfig,
+        llm: LLMClient | None = None,
+        stt: STTProvider | None = None,
+        audio_input: AudioInputAdapter | None = None,
+    ) -> None:
+        self.cfg = cfg
+        self.memory = TieredMemoryStore(cfg.memory_db_path)
+        self.audit = AuditLogger(cfg.audit_log_path)
+        self.safety_gate = SafetyGate(allowed_workspaces=cfg.allowed_workspaces)
+        self.elevation = LinuxPolkitAdapter()
+        self.tools = ToolRegistry(
+            allowed_workspaces=cfg.allowed_workspaces,
+            safety_gate=self.safety_gate,
+            elevation_adapter=self.elevation,
+            memory_store=self.memory,
+            max_stdout_bytes=cfg.max_stdout_bytes,
+            max_stderr_bytes=cfg.max_stderr_bytes,
+        )
+        self.llm = llm or LlamaServerClient(
+            base_url=cfg.llm_base_url,
+            model_name=cfg.llm_model_name,
+            reasoning_off=cfg.llm_reasoning_off,
+            temperature=cfg.llm_temperature,
+            max_tokens=cfg.llm_max_tokens,
+            timeout_seconds=cfg.llm_timeout_seconds,
+        )
+        self.stt = stt or create_stt_provider(
+            backend=cfg.stt_backend,
+            model_path=cfg.stt_model_path,
+            remote_url=cfg.stt_remote_url,
+            device=cfg.stt_device,
+            compute_type=cfg.stt_compute_type,
+            language=cfg.stt_language,
+        )
+        self.tts = DisabledTTSProvider()
+        self.audio_input = audio_input or create_audio_input_adapter()
+        self.vad = SileroStreamVAD(
+            threshold=cfg.stt_vad_threshold,
+            silence_stop_ms=cfg.stt_vad_silence_ms,
+        )
+        self.brain_client = A2ABrainClient(
+            endpoint_url=cfg.antigravity_a2a_url,
+            offline_only_lock=cfg.offline_only_lock,
+        )
+
+        self.ws_clients: set[ServerConnection] = set()
+        self.pending_confirms: dict[str, asyncio.Future[bool]] = {}
+        self.is_listening = False
+        self.active_turn_task: asyncio.Task | None = None
+        self.loop: asyncio.AbstractEventLoop | None = None
+
+        self.orchestrator = AgentOrchestrator(
+            llm=self.llm,
+            tools=self.tools,
+            memory=self.memory,
+            audit=self.audit,
+            max_steps=cfg.max_steps,
+            offline_only_lock=cfg.offline_only_lock,
+            consecutive_failures_trigger=cfg.consecutive_failures_trigger,
+            on_event=self.broadcast,
+            on_confirm=self.request_ui_confirm,
+            on_brain_escalate=self._escalate_to_brain,
+        )
+
+    async def _escalate_to_brain(self, prompt: str, failure_summary: str) -> str:
+        self.brain_client.offline_only_lock = self.orchestrator.offline_only_lock
+        return await self.brain_client.escalate_task(prompt, failure_summary)
+
+    async def broadcast(self, payload: dict[str, Any]) -> None:
+        if not self.ws_clients:
+            return
+        raw = json.dumps(payload)
+        dead: list[ServerConnection] = []
+        for ws in list(self.ws_clients):
+            try:
+                await ws.send(raw)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.ws_clients.discard(ws)
+
+    async def request_ui_confirm(self, payload: dict[str, Any]) -> bool:
+        if not self.ws_clients:
+            # Fail closed when no interactive UI is connected
+            return False
+        req_id = payload["request_id"]
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[bool] = loop.create_future()
+        self.pending_confirms[req_id] = fut
+        await self.broadcast(payload)
+        try:
+            return await asyncio.wait_for(fut, timeout=120.0)
+        except asyncio.TimeoutError:
+            return False
+        finally:
+            self.pending_confirms.pop(req_id, None)
+
+    async def start_listening(self) -> None:
+        if self.is_listening:
+            return
+        self.is_listening = True
+        self.vad.reset()
+        await self.broadcast({
+            "type": "state_changed",
+            "state": "listening",
+            "mode": "offline_local",
+            "brain_provider": "none",
+            "status_text": "Listening...",
+            "offline_only_lock": self.orchestrator.offline_only_lock,
+        })
+
+        def _on_chunk(chunk: np.ndarray) -> None:
+            rms_db, bars, should_stop = self.vad.process_chunk(chunk, sample_rate=16000)
+            if self.loop is not None:
+                asyncio.run_coroutine_threadsafe(
+                    self.broadcast({
+                        "type": "audio_level",
+                        "rms_dbfs": rms_db,
+                        "bars": bars,
+                        "partial_transcript": "",
+                    }),
+                    self.loop,
+                )
+                if should_stop and self.is_listening:
+                    asyncio.run_coroutine_threadsafe(self.stop_listening_and_run(), self.loop)
+
+        self.audio_input.start_stream(sample_rate=16000, on_chunk=_on_chunk)
+
+    async def stop_listening_and_run(self) -> None:
+        if not self.is_listening:
+            return
+        self.is_listening = False
+        pcm = self.audio_input.stop_stream()
+        await self.broadcast({
+            "type": "state_changed",
+            "state": "thinking",
+            "mode": "offline_local",
+            "brain_provider": "none",
+            "status_text": "Transcribing audio...",
+            "offline_only_lock": self.orchestrator.offline_only_lock,
+        })
+        loop = asyncio.get_running_loop()
+        transcript = await loop.run_in_executor(None, self.stt.transcribe, pcm, 16000)
+        if not transcript:
+            await self.broadcast({
+                "type": "state_changed",
+                "state": "idle",
+                "mode": "offline_local",
+                "brain_provider": "none",
+                "status_text": "Ready",
+                "offline_only_lock": self.orchestrator.offline_only_lock,
+            })
+            return
+        self.active_turn_task = asyncio.create_task(self.orchestrator.run_turn(transcript, transcribed_from_voice=True))
+
+    async def handle_ws_message(self, raw: str) -> None:
+        msg = json.loads(raw)
+        mtype = msg.get("type")
+        if mtype == "ping":
+            await self.broadcast({"type": "pong"})
+        elif mtype == "start_listening":
+            await self.start_listening()
+        elif mtype == "stop_listening":
+            await self.stop_listening_and_run()
+        elif mtype == "submit_text":
+            text = str(msg.get("text", "")).strip()
+            if text:
+                self.active_turn_task = asyncio.create_task(self.orchestrator.run_turn(text, transcribed_from_voice=False))
+        elif mtype == "confirm_decision":
+            req_id = str(msg.get("request_id", ""))
+            approved = bool(msg.get("approved", False))
+            fut = self.pending_confirms.get(req_id)
+            if fut is not None and not fut.done():
+                fut.set_result(approved)
+        elif mtype == "toggle_offline_lock":
+            enabled = bool(msg.get("enabled", True))
+            self.orchestrator.offline_only_lock = enabled
+            self.brain_client.offline_only_lock = enabled
+            self.audit.record("offline_lock_changed", {"offline_only_lock": enabled})
+            await self.broadcast({
+                "type": "state_changed",
+                "state": "idle",
+                "mode": "offline_local",
+                "brain_provider": "none",
+                "status_text": f"Offline lock {'ON' if enabled else 'OFF'}",
+                "offline_only_lock": enabled,
+            })
+        elif mtype == "cancel_turn":
+            for req_id, fut in list(self.pending_confirms.items()):
+                if not fut.done():
+                    fut.set_result(False)
+            if self.is_listening:
+                self.is_listening = False
+                self.audio_input.stop_stream()
+            await self.broadcast({
+                "type": "state_changed",
+                "state": "idle",
+                "mode": "offline_local",
+                "brain_provider": "none",
+                "status_text": "Cancelled",
+                "offline_only_lock": self.orchestrator.offline_only_lock,
+            })
+
+    async def ws_handler(self, websocket: ServerConnection) -> None:
+        self.ws_clients.add(websocket)
+        try:
+            await websocket.send(json.dumps({
+                "type": "state_changed",
+                "state": "idle",
+                "mode": self.orchestrator.mode,
+                "brain_provider": self.orchestrator.brain_provider,
+                "status_text": "Ready",
+                "offline_only_lock": self.orchestrator.offline_only_lock,
+            }))
+            async for raw in websocket:
+                await self.handle_ws_message(str(raw))
+        except websockets.ConnectionClosed:
+            pass
+        finally:
+            self.ws_clients.discard(websocket)
+
+    async def serve(self) -> None:
+        self.loop = asyncio.get_running_loop()
+        a2a_app = create_a2a_app(self.cfg, self.orchestrator)
+        uvi_cfg = uvicorn.Config(
+            a2a_app,
+            host=self.cfg.a2a_host,
+            port=self.cfg.a2a_port,
+            log_level="warning",
+        )
+        uvi_srv = uvicorn.Server(uvi_cfg)
+        ws_srv = await websockets.serve(self.ws_handler, self.cfg.ws_host, self.cfg.ws_port)
+        print(
+            f"Woolly Agent Daemon listening:\n"
+            f"  WebSocket UI: ws://{self.cfg.ws_host}:{self.cfg.ws_port}\n"
+            f"  A2A Endpoint: http://{self.cfg.a2a_host}:{self.cfg.a2a_port}/.well-known/agent-card.json\n"
+            f"  Offline Lock: {self.orchestrator.offline_only_lock}"
+        )
+        try:
+            await uvi_srv.serve()
+        finally:
+            ws_srv.close()
+            await ws_srv.wait_closed()
+            self.memory.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Woolly Local AI Agent Daemon (Segment 2)")
+    parser.add_argument("--config", type=Path, default=None)
+    args = parser.parse_args()
+    cfg = load_config(args.config)
+    daemon = WoollyDaemon(cfg)
+    asyncio.run(daemon.serve())
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,19 @@
+[project]
+name = "woolly-notch-agent"
+version = "0.1.0"
+description = "Segment 2: Offline Local Agent Daemon, Safety Gate, Memory, MCP/A2A & Notch UI"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "websockets>=13.0",
+    "pydantic>=2.7.0",
+    "httpx>=0.27.0",
+    "numpy>=1.26.0",
+    "onnxruntime>=1.18.0",
+    "faster-whisper>=1.1.0",
+]
+
+[project.optional-dependencies]
+portaudio = ["sounddevice>=0.4.6"]
+dev = ["pytest>=8.0.0"]

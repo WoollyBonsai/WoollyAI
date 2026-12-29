@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://woolly.local/schemas/ws_protocol.schema.json",
+  "title": "Woolly Notch UI WebSocket Protocol",
+  "type": "object",
+  "required": ["type"],
+  "oneOf": [
+    {
+      "properties": {
+        "type": { "const": "state_changed" },
+        "state": {
+          "type": "string",
+          "enum": ["idle", "listening", "thinking", "tool_running", "confirm_required", "responding"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["offline_local", "brain_escalated"]
+        },
+        "brain_provider": {
+          "type": "string",
+          "enum": ["none", "antigravity", "claude_code"]
+        },
+        "status_text": { "type": "string" },
+        "offline_only_lock": { "type": "boolean" }
+      },
+      "required": ["type", "state", "mode"]
+    },
+    {
+      "properties": {
+        "type": { "const": "audio_level" },
+        "rms_dbfs": { "type": "number" },
+        "bars": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+          "minItems": 12,
+          "maxItems": 12
+        },
+        "partial_transcript": { "type": "string" }
+      },
+      "required": ["type", "rms_dbfs", "bars"]
+    },
+    {
+      "properties": {
+        "type": "confirm_required",
+        "request_id": { "type": "string" },
+        "kind": { "type": "string", "enum": ["shell_safety", "brain_escalation"] },
+        "tier": { "type": "integer", "enum": [1, 2] },
+        "risk_label": { "type": "string" },
+        "reason": { "type": "string" },
+        "command": { "type": "string" },
+        "cwd": { "type": "string" },
+        "explanation": { "type": "string" }
+      },
+      "required": ["type", "request_id", "kind", "tier", "risk_label", "reason", "command", "cwd", "explanation"]
+    },
+    {
+      "properties": {
+        "type": { "const": "response_done" },
+        "request_id": { "type": "string" },
+        "markdown": { "type": "string" },
+        "tools_used": { "type": "array" },
+        "error": { "type": ["string", "null"] }
+      },
+      "required": ["type", "request_id", "markdown"]
+    },
+    {
+      "properties": {
+        "type": { "const": "start_listening" },
+        "mode": { "type": "string", "enum": ["push_to_talk", "toggle"] }
+      },
+      "required": ["type"]
+    },
+    {
+      "properties": { "type": { "const": "stop_listening" } },
+      "required": ["type"]
+    },
+    {
+      "properties": {
+        "type": { "const": "submit_text" },
+        "text": { "type": "string", "minLength": 1 }
+      },
+      "required": ["type", "text"]
+    },
+    {
+      "properties": {
+        "type": { "const": "confirm_decision" },
+        "request_id": { "type": "string" },
+        "approved": { "type": "boolean" }
+      },
+      "required": ["type", "request_id", "approved"]
+    },
+    {
+      "properties": { "type": { "const": "cancel_turn" } },
+      "required": ["type"]
+    },
+    {
+      "properties": {
+        "type": { "const": "toggle_offline_lock" },
+        "enabled": { "type": "boolean" }
+      },
+      "required": ["type", "enabled"]
+    },
+    {
+      "properties": { "type": { "const": "ping" } },
+      "required": ["type"]
+    }
+  ]
+}

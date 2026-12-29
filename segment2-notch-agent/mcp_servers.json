@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "woolly-local-hand": {
+      "command": "python3",
+      "args": ["-m", "woolly_agent.mcp_bridge.server"],
+      "cwd": "segment2-notch-agent",
+      "enabled": true,
+      "description": "Built-in Woolly Local Hand MCP tools (strictly gated by SafetyGate)"
+    },
+    "claude-code": {
+      "command": "claude",
+      "args": ["mcp", "serve"],
+      "enabled": false,
+      "requires_brain_escalation": true,
+      "description": "Opt-in Claude Code MCP stdio bridge (disabled while offline_only_lock = true)"
+    }
+  }
+}

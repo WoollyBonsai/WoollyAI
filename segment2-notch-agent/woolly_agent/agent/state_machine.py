@@ -1,0 +1,324 @@
+"""Explicit deterministic agent state machine enforcing schema, safety, loops, and grounding."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Awaitable, Callable
+
+from pydantic import ValidationError
+
+from ..llm.llama_client import AgentActionPlan, LLMClient
+from ..memory.audit import AuditLogger
+from ..memory.store import TieredMemoryStore
+from ..safety_gate import SafetyTier
+from .tools import ToolRegistry
+
+
+class AgentState(str, Enum):
+    IDLE = "IDLE"
+    LISTEN = "LISTEN"
+    TRANSCRIBE = "TRANSCRIBE"
+    PLAN = "PLAN"
+    TOOL_CALL = "TOOL_CALL"
+    SCHEMA_VALIDATE = "SCHEMA_VALIDATE"
+    SAFETY_GATE = "SAFETY_GATE"
+    EXECUTE = "EXECUTE"
+    OBSERVE = "OBSERVE"
+    VERIFY = "VERIFY"
+    RESPOND = "RESPOND"
+
+
+# Maps internal state machine phases to Notch UI visual states
+UI_STATE_MAP: dict[AgentState, str] = {
+    AgentState.IDLE: "idle",
+    AgentState.LISTEN: "listening",
+    AgentState.TRANSCRIBE: "thinking",
+    AgentState.PLAN: "thinking",
+    AgentState.TOOL_CALL: "tool_running",
+    AgentState.SCHEMA_VALIDATE: "thinking",
+    AgentState.SAFETY_GATE: "confirm_required",
+    AgentState.EXECUTE: "tool_running",
+    AgentState.OBSERVE: "thinking",
+    AgentState.VERIFY: "thinking",
+    AgentState.RESPOND: "responding",
+}
+
+
+@dataclass(slots=True)
+class TurnResult:
+    request_id: str
+    markdown: str
+    tools_used: list[dict[str, Any]] = field(default_factory=list)
+    state_history: list[str] = field(default_factory=list)
+    escalated_to_brain: bool = False
+    error: str | None = None
+
+
+ConfirmCallback = Callable[[dict[str, Any]], Awaitable[bool]]
+EventCallback = Callable[[dict[str, Any]], Awaitable[None]]
+BrainEscalationCallback = Callable[[str, str], Awaitable[str]]
+
+
+class AgentOrchestrator:
+    """Deterministic anti-hallucination local agent loop."""
+
+    def __init__(
+        self,
+        llm: LLMClient,
+        tools: ToolRegistry,
+        memory: TieredMemoryStore,
+        audit: AuditLogger,
+        max_steps: int = 6,
+        offline_only_lock: bool = True,
+        consecutive_failures_trigger: int = 2,
+        on_event: EventCallback | None = None,
+        on_confirm: ConfirmCallback | None = None,
+        on_brain_escalate: BrainEscalationCallback | None = None,
+    ) -> None:
+        self.llm = llm
+        self.tools = tools
+        self.memory = memory
+        self.audit = audit
+        self.max_steps = max_steps
+        self.offline_only_lock = offline_only_lock
+        self.consecutive_failures_trigger = consecutive_failures_trigger
+        self.on_event = on_event
+        self.on_confirm = on_confirm
+        self.on_brain_escalate = on_brain_escalate
+        self.state = AgentState.IDLE
+        self.mode = "offline_local"
+        self.brain_provider = "none"
+
+    async def _transition(self, new_state: AgentState, status_text: str, history: list[str]) -> None:
+        self.state = new_state
+        history.append(new_state.value)
+        if self.on_event is not None:
+            await self.on_event({
+                "type": "state_changed",
+                "state": UI_STATE_MAP[new_state],
+                "mode": self.mode,
+                "brain_provider": self.brain_provider,
+                "status_text": status_text,
+                "offline_only_lock": self.offline_only_lock,
+            })
+
+    def _build_system_prompt(self, user_text: str) -> str:
+        snippets = self.memory.search(user_text, limit=4)
+        mem_block = "\n".join(f"- [{s.kind}] {s.title}: {s.content}" for s in snippets) or "(none)"
+        return (
+            "You are Woolly Local Hand, a strict offline desktop assistant on Fedora KDE.\n"
+            "Rules:\n"
+            "1. Only call registered tools listed below with valid JSON arguments.\n"
+            "2. NEVER fabricate command output, exit codes, or file contents.\n"
+            "3. If a tool fails or the user denies confirmation, report the exact failure or denial honestly.\n"
+            f"Registered tools:\n{self.tools.tool_descriptions_text()}\n"
+            f"Relevant local memory:\n{mem_block}\n"
+            "Respond strictly in the JSON schema."
+        )
+
+    async def run_turn(self, user_text: str, transcribed_from_voice: bool = False) -> TurnResult:
+        request_id = f"turn_{uuid.uuid4().hex[:8]}"
+        history: list[str] = []
+        tools_used: list[dict[str, Any]] = []
+        seen_calls: set[str] = set()
+        consecutive_failures = 0
+        last_tool_error: str | None = None
+        any_denial = False
+
+        self.mode = "offline_local"
+        self.brain_provider = "none"
+        self.audit.record("prompt_received", {
+            "request_id": request_id,
+            "voice": transcribed_from_voice,
+            "text": user_text,
+            "offline_only_lock": self.offline_only_lock,
+        })
+
+        messages: list[dict[str, str]] = [
+            {"role": "system", "content": self._build_system_prompt(user_text)},
+            {"role": "user", "content": user_text},
+        ]
+
+        final_md = ""
+        escalated = False
+
+        for step in range(1, self.max_steps + 1):
+            await self._transition(AgentState.PLAN, f"Planning step {step}/{self.max_steps}...", history)
+            try:
+                plan: AgentActionPlan = await self.llm.plan_next_step(messages, self.tools.tool_names)
+            except Exception as exc:
+                last_tool_error = f"LLM inference error: {exc}"
+                self.audit.record("llm_error", {"request_id": request_id, "error": str(exc)})
+                break
+
+            if plan.action == "final_answer":
+                await self._transition(AgentState.VERIFY, "Verifying grounded answer...", history)
+                final_md = plan.final_markdown.strip() or "Done."
+                break
+
+            # TOOL_CALL -> SCHEMA_VALIDATE
+            await self._transition(AgentState.TOOL_CALL, f"Preparing {plan.tool_name}...", history)
+            await self._transition(AgentState.SCHEMA_VALIDATE, f"Validating {plan.tool_name} arguments...", history)
+            try:
+                parsed_args = self.tools.validate_args(plan.tool_name, plan.arguments_json)
+            except (ValidationError, ValueError, json.JSONDecodeError) as exc:
+                consecutive_failures += 1
+                last_tool_error = f"Schema validation rejected '{plan.tool_name}': {exc}"
+                messages.append({"role": "assistant", "content": plan.model_dump_json()})
+                messages.append({"role": "user", "content": f"TOOL_SCHEMA_ERROR: {last_tool_error}"})
+                self.audit.record("schema_error", {"request_id": request_id, "tool": plan.tool_name, "error": str(exc)})
+                continue
+
+            # Loop-repeat detection
+            call_sig = f"{plan.tool_name}:{parsed_args.model_dump_json()}"
+            if call_sig in seen_calls:
+                last_tool_error = f"Loop breaker: repeated identical call to '{plan.tool_name}' stopped."
+                self.audit.record("loop_detected", {"request_id": request_id, "signature": call_sig})
+                break
+            seen_calls.add(call_sig)
+
+            # SAFETY_GATE
+            decision = self.tools.assess_safety(plan.tool_name, parsed_args)
+            approved = True
+            if decision.tier > SafetyTier.TIER_0_AUTO:
+                await self._transition(AgentState.SAFETY_GATE, f"Awaiting confirmation ({decision.risk_label})", history)
+                confirm_payload = {
+                    "type": "confirm_required",
+                    "request_id": f"req_{uuid.uuid4().hex[:8]}",
+                    "kind": "shell_safety",
+                    "tier": int(decision.tier),
+                    "risk_label": decision.risk_label,
+                    "reason": decision.reason,
+                    "command": decision.command,
+                    "cwd": decision.cwd,
+                    "explanation": decision.explanation,
+                }
+                if self.on_confirm is None:
+                    approved = False
+                else:
+                    approved = await self.on_confirm(confirm_payload)
+
+            self.audit.record("safety_decision", {
+                "request_id": request_id,
+                "tool": plan.tool_name,
+                "command": decision.command,
+                "cwd": decision.cwd,
+                "tier": int(decision.tier),
+                "reason": decision.reason,
+                "approved": approved,
+            })
+
+            if not approved:
+                any_denial = True
+                last_tool_error = f"User denied {decision.risk_label} action: `{decision.command}`."
+                tools_used.append({"name": plan.tool_name, "tier": int(decision.tier), "exit_code": -1, "denied": True})
+                messages.append({"role": "assistant", "content": plan.model_dump_json()})
+                messages.append({"role": "user", "content": f"TOOL_DENIED: {last_tool_error}. Do not retry; inform the user."})
+                continue
+
+            # EXECUTE
+            await self._transition(AgentState.EXECUTE, f"Running `{decision.command[:48]}`...", history)
+            exec_res = None
+            try:
+                exec_res = await self.tools.execute(plan.tool_name, parsed_args, decision)
+            except Exception as exc:
+                consecutive_failures += 1
+                last_tool_error = f"Execution exception in {plan.tool_name}: {exc}"
+                tools_used.append({"name": plan.tool_name, "tier": int(decision.tier), "exit_code": 1})
+                self.audit.record("tool_executed", {
+                    "request_id": request_id,
+                    "tool": plan.tool_name,
+                    "tier": int(decision.tier),
+                    "exit_code": 1,
+                    "error": str(exc),
+                })
+                messages.append({"role": "assistant", "content": plan.model_dump_json()})
+                messages.append({"role": "user", "content": f"TOOL_ERROR: {last_tool_error}"})
+
+            if exec_res is not None:
+                # OBSERVE
+                await self._transition(AgentState.OBSERVE, f"Observed exit code {exec_res.exit_code}", history)
+                tools_used.append({
+                    "name": plan.tool_name,
+                    "tier": int(decision.tier),
+                    "exit_code": exec_res.exit_code,
+                })
+                self.audit.record("tool_executed", {
+                    "request_id": request_id,
+                    "tool": plan.tool_name,
+                    "tier": int(decision.tier),
+                    "exit_code": exec_res.exit_code,
+                    "truncated": exec_res.truncated,
+                })
+
+                if exec_res.ok:
+                    consecutive_failures = 0
+                    obs = f"TOOL_OK (exit 0)\nSTDOUT:\n{exec_res.stdout}"
+                else:
+                    consecutive_failures += 1
+                    last_tool_error = f"{plan.tool_name} failed (exit {exec_res.exit_code}): {exec_res.stderr or exec_res.stdout}"
+                    obs = f"TOOL_FAILED (exit {exec_res.exit_code})\nSTDERR:\n{exec_res.stderr}\nSTDOUT:\n{exec_res.stdout}"
+
+                messages.append({"role": "assistant", "content": plan.model_dump_json()})
+                messages.append({"role": "user", "content": obs})
+
+            # Opt-in Brain escalation check (NEVER silent, strictly blocked if offline_only_lock=True)
+            if (
+                consecutive_failures >= self.consecutive_failures_trigger
+                and not self.offline_only_lock
+                and self.on_brain_escalate is not None
+                and self.on_confirm is not None
+            ):
+                await self._transition(AgentState.SAFETY_GATE, "Confirm Brain escalation?", history)
+                esc_ok = await self.on_confirm({
+                    "type": "confirm_required",
+                    "request_id": f"esc_{uuid.uuid4().hex[:8]}",
+                    "kind": "brain_escalation",
+                    "tier": 1,
+                    "risk_label": "OPT-IN BRAIN ESCALATION",
+                    "reason": f"{consecutive_failures} consecutive local failures occurred.",
+                    "command": "Escalate scoped task summary to external Brain (Antigravity / Claude Code)",
+                    "cwd": str(self.tools.default_cwd),
+                    "explanation": "Sends only a scoped summary of this task to the configured external Brain.",
+                })
+                self.audit.record("brain_escalation_prompt", {
+                    "request_id": request_id,
+                    "approved": esc_ok,
+                })
+                if esc_ok:
+                    self.mode = "brain_escalated"
+                    self.brain_provider = "antigravity"
+                    escalated = True
+                    await self._transition(AgentState.PLAN, "Brain escalated...", history)
+                    final_md = await self.on_brain_escalate(user_text, last_tool_error or "")
+                    break
+
+        if not final_md:
+            await self._transition(AgentState.VERIFY, "Verifying grounded fallback...", history)
+            if any_denial or last_tool_error:
+                final_md = f"Stopped without completing: {last_tool_error}"
+            else:
+                final_md = f"Reached max loop steps ({self.max_steps}) without a final answer."
+
+        await self._transition(AgentState.RESPOND, "Ready", history)
+        if self.on_event is not None:
+            await self.on_event({
+                "type": "response_done",
+                "request_id": request_id,
+                "markdown": final_md,
+                "tools_used": tools_used,
+                "error": last_tool_error if (any_denial or not escalated and "Stopped" in final_md) else None,
+            })
+
+        return TurnResult(
+            request_id=request_id,
+            markdown=final_md,
+            tools_used=tools_used,
+            state_history=history,
+            escalated_to_brain=escalated,
+            error=last_tool_error if any_denial else None,
+        )

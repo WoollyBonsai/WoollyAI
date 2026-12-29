@@ -1,0 +1,80 @@
+# Woolly Local AI — Unified Configuration
+# Segment 1 and Segment 2 read only their respective sections.
+
+[general]
+project_name = "Woolly Local AI"
+logo_path = "assets/logo.svg"
+data_dir = "data"
+models_dir = "models"
+
+[voice_studio]
+host = "127.0.0.1"
+port = 8765
+sample_rate = 48000
+channels = 1
+audio_backend = "auto" # "auto" | "pipewire" | "sounddevice" | "mock"
+vad_padding_ms = 250
+tts_target_lufs = -20.0
+validation_ratio = 0.10
+dataset_dir = "data/voice_dataset"
+scripts_dir = "segment1-voice-studio/scripts_library"
+
+[llm]
+# Local llama-server endpoint (127.0.0.1 by default; point to Xeon LAN IP if offloading)
+base_url = "http://127.0.0.1:8080"
+model_path = "models/llm/Qwen3.5-9B-UD-Q4_K_XL.gguf"
+model_name = "Qwen3.5-9B"
+context_length = 8192
+gpu_layers = 99
+reasoning_off = true
+temperature = 0.15
+max_tokens = 1024
+timeout_seconds = 60.0
+
+[stt]
+# Point model_path to "models/stt/woolly-whisper-ct2" after Kaggle fine-tuning!
+model_path = "models/stt/faster-whisper-large-v3-turbo"
+# Optional remote Whisper HTTP endpoint on Xeon LAN server (used only if backend = "remote_http")
+remote_url = "http://192.168.1.50:8090/transcribe"
+backend = "faster_whisper" # "faster_whisper" | "remote_http" | "mock"
+device = "cpu"             # Keep STT on CPU int8 so 8 GB VRAM stays dedicated to the LLM
+compute_type = "int8"
+language = "en"
+vad_silence_ms = 900
+vad_threshold = 0.45
+
+[tts]
+provider = "disabled"      # "disabled" | "f5_tts" | "xtts_v2"
+model_path = ""
+
+[agent]
+ws_host = "127.0.0.1"
+ws_port = 8766
+a2a_host = "127.0.0.1"
+a2a_port = 8767
+max_steps = 6
+max_stdout_bytes = 12288
+max_stderr_bytes = 4096
+offline_only_lock = true
+allowed_workspaces = [
+  "/home/woolly/Work/WoollyAI",
+  "/home/woolly/Work",
+]
+memory_db_path = "data/agent_memory/memory.db"
+audit_log_path = "data/agent_memory/audit.jsonl"
+mcp_servers_config = "segment2-notch-agent/mcp_servers.json"
+
+[brain_escalation]
+# Only used when offline_only_lock = false AND user explicitly confirms in Notch UI
+consecutive_failures_trigger = 2
+antigravity_a2a_url = "http://127.0.0.1:8790"
+claude_code_command = "claude"
+claude_code_args = ["mcp", "serve"]
+
+[notch_ui]
+hide_when_idle = false
+idle_width = 128
+idle_height = 6
+accent_color = "#5CE1E6"
+background_color = "#0D0F14"
+auto_collapse_seconds = 35

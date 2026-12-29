@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://woolly.local/schemas/audio_config.schema.json",
+  "title": "Woolly Audio Configuration",
+  "type": "object",
+  "properties": {
+    "sample_rate": { "type": "integer", "enum": [16000, 24000, 48000] },
+    "channels": { "type": "integer", "const": 1 },
+    "sample_width_bytes": { "type": "integer", "const": 2 },
+    "backend": { "type": "string", "enum": ["auto", "pipewire", "sounddevice", "mock"] },
+    "vad_padding_ms": { "type": "integer", "minimum": 0, "maximum": 1000 },
+    "tts_target_lufs": { "type": "number", "minimum": -30.0, "maximum": -10.0 }
+  },
+  "required": ["sample_rate", "channels", "sample_width_bytes"]
+}

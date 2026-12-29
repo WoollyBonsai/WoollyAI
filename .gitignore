@@ -1,0 +1,32 @@
+# Local offline model weights and datasets (never commit large binaries or personal recordings)
+models/*
+!models/.gitkeep
+data/*
+!data/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# C++ / Qt build artifacts
+**/build/
+*.o
+*.so
+CMakeCache.txt
+CMakeFiles/
+
+# Kaggle export bundles & temp archives
+*.zip
+*.tar.gz
+
+# Secrets & local overrides
+.env
+*.local.toml

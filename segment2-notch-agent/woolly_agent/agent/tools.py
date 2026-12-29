@@ -1,0 +1,293 @@
+"""Schema-validated local tools for the Woolly agent daemon."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from pydantic import BaseModel, Field, ValidationError
+
+from ..adapters.privilege import PrivilegeElevationAdapter
+from ..memory.store import TieredMemoryStore
+from ..safety_gate import SafetyDecision, SafetyGate, SafetyTier
+
+
+class ShellExecArgs(BaseModel):
+    command: str = Field(..., min_length=1, max_length=2000)
+    cwd: str | None = None
+
+
+class FsReadArgs(BaseModel):
+    path: str = Field(..., min_length=1)
+    start_line: int = Field(default=1, ge=1)
+    end_line: int = Field(default=200, ge=1, le=800)
+
+
+class FsListArgs(BaseModel):
+    path: str = "."
+
+
+class FsWriteArgs(BaseModel):
+    path: str = Field(..., min_length=1)
+    content: str
+
+
+class GitInspectArgs(BaseModel):
+    action: str = Field(default="status", pattern="^(status|diff|log)$")
+    cwd: str | None = None
+
+
+class SystemMonitorArgs(BaseModel):
+    pass
+
+
+class MemorySearchArgs(BaseModel):
+    query: str = Field(..., min_length=1)
+    limit: int = Field(default=5, ge=1, le=15)
+
+
+class MemorySaveArgs(BaseModel):
+    kind: str = Field(default="note", pattern="^(note|recipe|workspace)$")
+    title: str = Field(..., min_length=1)
+    content: str = Field(..., min_length=1)
+    tags: str = ""
+
+
+@dataclass(slots=True)
+class ToolExecutionResult:
+    ok: bool
+    exit_code: int
+    stdout: str
+    stderr: str
+    tier: SafetyTier
+    truncated: bool = False
+
+
+def truncate_bytes(text: str, max_bytes: int) -> tuple[str, bool]:
+    raw = text.encode("utf-8", errors="replace")
+    if len(raw) <= max_bytes:
+        return text, False
+    cut = raw[:max_bytes].decode("utf-8", errors="ignore")
+    return cut + f"\n... [truncated {len(raw) - max_bytes} bytes]", True
+
+
+class ToolRegistry:
+    """Validates schemas, computes SafetyDecision for every action, and executes safely."""
+
+    SCHEMAS: dict[str, type[BaseModel]] = {
+        "shell_exec": ShellExecArgs,
+        "fs_read": FsReadArgs,
+        "fs_list": FsListArgs,
+        "fs_write": FsWriteArgs,
+        "git_inspect": GitInspectArgs,
+        "system_monitor": SystemMonitorArgs,
+        "memory_search": MemorySearchArgs,
+        "memory_save": MemorySaveArgs,
+    }
+
+    def __init__(
+        self,
+        allowed_workspaces: list[Path],
+        safety_gate: SafetyGate,
+        elevation_adapter: PrivilegeElevationAdapter,
+        memory_store: TieredMemoryStore,
+        max_stdout_bytes: int = 12288,
+        max_stderr_bytes: int = 4096,
+    ) -> None:
+        self.allowed_workspaces = [p.resolve() for p in allowed_workspaces]
+        self.default_cwd = self.allowed_workspaces[0]
+        self.safety_gate = safety_gate
+        self.elevation_adapter = elevation_adapter
+        self.memory_store = memory_store
+        self.max_stdout_bytes = max_stdout_bytes
+        self.max_stderr_bytes = max_stderr_bytes
+
+    @property
+    def tool_names(self) -> list[str]:
+        return list(self.SCHEMAS.keys())
+
+    def tool_descriptions_text(self) -> str:
+        lines = []
+        for name, model in self.SCHEMAS.items():
+            fields = ", ".join(f"{k}:{v.annotation}" for k, v in model.model_fields.items())
+            lines.append(f"- {name}({fields})")
+        return "\n".join(lines)
+
+    def validate_args(self, tool_name: str, raw_args: dict[str, Any] | str) -> BaseModel:
+        if tool_name not in self.SCHEMAS:
+            raise ValueError(f"Unknown tool '{tool_name}'. Allowed: {self.tool_names}")
+        data = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+        if not isinstance(data, dict):
+            raise ValueError("Tool arguments must decode to a JSON object")
+        return self.SCHEMAS[tool_name].model_validate(data)
+
+    def _resolve_workspace_path(self, raw_path: str) -> Path:
+        p = Path(os.path.expanduser(raw_path))
+        if not p.is_absolute():
+            p = self.default_cwd / p
+        resolved = p.resolve()
+        if not any(resolved == ws or ws in resolved.parents for ws in self.allowed_workspaces):
+            raise PermissionError(f"Path '{resolved}' is outside allowed workspaces: {self.allowed_workspaces}")
+        return resolved
+
+    def assess_safety(self, tool_name: str, parsed_args: BaseModel) -> SafetyDecision:
+        if tool_name == "shell_exec":
+            assert isinstance(parsed_args, ShellExecArgs)
+            cwd = Path(parsed_args.cwd).resolve() if parsed_args.cwd else self.default_cwd
+            return self.safety_gate.evaluate(parsed_args.command, cwd=cwd)
+
+        if tool_name == "fs_write":
+            assert isinstance(parsed_args, FsWriteArgs)
+            try:
+                target = self._resolve_workspace_path(parsed_args.path)
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_1_CONFIRM,
+                    command=f"fs_write {target}",
+                    cwd=str(self.default_cwd),
+                    reason=f"Writes file inside allowed workspace ({target})",
+                    risk_label="TIER 1 — WORKSPACE WRITE",
+                    explanation=f"Creates or overwrites {target.name} inside your workspace.",
+                )
+            except PermissionError as exc:
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_2_CRITICAL,
+                    command=f"fs_write {parsed_args.path}",
+                    cwd=str(self.default_cwd),
+                    reason=str(exc),
+                    risk_label="TIER 2 — EXTERNAL FILE WRITE",
+                    explanation="Attempts to write outside allowed workspace directories.",
+                )
+
+        if tool_name == "git_inspect":
+            assert isinstance(parsed_args, GitInspectArgs)
+            cwd = Path(parsed_args.cwd).resolve() if parsed_args.cwd else self.default_cwd
+            return self.safety_gate.evaluate(f"git {parsed_args.action}", cwd=cwd)
+
+        # fs_read, fs_list, system_monitor, memory_search, memory_save are safe local operations
+        return SafetyDecision(
+            tier=SafetyTier.TIER_0_AUTO,
+            command=f"{tool_name}",
+            cwd=str(self.default_cwd),
+            reason=f"Safe internal tool '{tool_name}'",
+            risk_label="TIER 0 — SAFE READ-ONLY",
+            explanation=f"Runs built-in tool {tool_name}.",
+        )
+
+    async def execute(
+        self,
+        tool_name: str,
+        parsed_args: BaseModel,
+        decision: SafetyDecision,
+    ) -> ToolExecutionResult:
+        if tool_name == "shell_exec":
+            assert isinstance(parsed_args, ShellExecArgs)
+            cwd = Path(parsed_args.cwd).resolve() if parsed_args.cwd else self.default_cwd
+            if decision.requires_elevation and decision.elevated_argv:
+                elev = await self.elevation_adapter.elevate_and_run(decision.elevated_argv, cwd=cwd)
+                out, t1 = truncate_bytes(elev.stdout, self.max_stdout_bytes)
+                err, t2 = truncate_bytes(elev.stderr, self.max_stderr_bytes)
+                return ToolExecutionResult(
+                    ok=(elev.exit_code == 0),
+                    exit_code=elev.exit_code,
+                    stdout=out,
+                    stderr=err,
+                    tier=decision.tier,
+                    truncated=(t1 or t2),
+                )
+            proc = await asyncio.create_subprocess_shell(
+                parsed_args.command,
+                cwd=str(cwd),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=45.0)
+            except asyncio.TimeoutError:
+                proc.kill()
+                return ToolExecutionResult(
+                    ok=False, exit_code=124, stdout="", stderr="Command timed out after 45s", tier=decision.tier
+                )
+            out, t1 = truncate_bytes(out_b.decode("utf-8", errors="replace"), self.max_stdout_bytes)
+            err, t2 = truncate_bytes(err_b.decode("utf-8", errors="replace"), self.max_stderr_bytes)
+            rc = int(proc.returncode or 0)
+            return ToolExecutionResult(ok=(rc == 0), exit_code=rc, stdout=out, stderr=err, tier=decision.tier, truncated=(t1 or t2))
+
+        if tool_name == "fs_read":
+            assert isinstance(parsed_args, FsReadArgs)
+            target = self._resolve_workspace_path(parsed_args.path)
+            if not target.is_file():
+                return ToolExecutionResult(
+                    ok=False, exit_code=1, stdout="", stderr=f"File not found: {target}", tier=decision.tier
+                )
+            lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+            slice_lines = lines[parsed_args.start_line - 1 : parsed_args.end_line]
+            out, trunc = truncate_bytes("\n".join(slice_lines), self.max_stdout_bytes)
+            return ToolExecutionResult(ok=True, exit_code=0, stdout=out, stderr="", tier=decision.tier, truncated=trunc)
+
+        if tool_name == "fs_list":
+            assert isinstance(parsed_args, FsListArgs)
+            target = self._resolve_workspace_path(parsed_args.path)
+            if not target.is_dir():
+                return ToolExecutionResult(
+                    ok=False, exit_code=1, stdout="", stderr=f"Directory not found: {target}", tier=decision.tier
+                )
+            entries = sorted(p.name + ("/" if p.is_dir() else "") for p in target.iterdir())
+            out, trunc = truncate_bytes("\n".join(entries), self.max_stdout_bytes)
+            return ToolExecutionResult(ok=True, exit_code=0, stdout=out, stderr="", tier=decision.tier, truncated=trunc)
+
+        if tool_name == "fs_write":
+            assert isinstance(parsed_args, FsWriteArgs)
+            target = self._resolve_workspace_path(parsed_args.path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(parsed_args.content, encoding="utf-8")
+            return ToolExecutionResult(
+                ok=True, exit_code=0, stdout=f"Wrote {len(parsed_args.content)} chars to {target}", stderr="", tier=decision.tier
+            )
+
+        if tool_name == "git_inspect":
+            assert isinstance(parsed_args, GitInspectArgs)
+            cwd = Path(parsed_args.cwd).resolve() if parsed_args.cwd else self.default_cwd
+            sub = ["git", parsed_args.action]
+            if parsed_args.action == "log":
+                sub.extend(["-n", "10", "--oneline"])
+            proc = await asyncio.create_subprocess_exec(
+                *sub, cwd=str(cwd), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            )
+            out_b, err_b = await proc.communicate()
+            out, t1 = truncate_bytes(out_b.decode("utf-8", errors="replace"), self.max_stdout_bytes)
+            err, t2 = truncate_bytes(err_b.decode("utf-8", errors="replace"), self.max_stderr_bytes)
+            rc = int(proc.returncode or 0)
+            return ToolExecutionResult(ok=(rc == 0), exit_code=rc, stdout=out, stderr=err, tier=decision.tier, truncated=(t1 or t2))
+
+        if tool_name == "system_monitor":
+            disk = shutil.disk_usage(self.default_cwd)
+            info = {
+                "cwd": str(self.default_cwd),
+                "disk_total_gb": round(disk.total / (1024**3), 2),
+                "disk_free_gb": round(disk.free / (1024**3), 2),
+                "load_avg": os.getloadavg() if hasattr(os, "getloadavg") else None,
+            }
+            return ToolExecutionResult(ok=True, exit_code=0, stdout=json.dumps(info, indent=2), stderr="", tier=decision.tier)
+
+        if tool_name == "memory_search":
+            assert isinstance(parsed_args, MemorySearchArgs)
+            items = self.memory_store.search(parsed_args.query, limit=parsed_args.limit)
+            out = json.dumps(
+                [{"id": i.item_id, "kind": i.kind, "title": i.title, "content": i.content} for i in items],
+                indent=2,
+            )
+            return ToolExecutionResult(ok=True, exit_code=0, stdout=out, stderr="", tier=decision.tier)
+
+        if tool_name == "memory_save":
+            assert isinstance(parsed_args, MemorySaveArgs)
+            item = self.memory_store.save(parsed_args.kind, parsed_args.title, parsed_args.content, parsed_args.tags)
+            return ToolExecutionResult(
+                ok=True, exit_code=0, stdout=f"Saved {item.kind} '{item.title}' ({item.item_id})", stderr="", tier=decision.tier
+            )
+
+        raise ValueError(f"Unhandled tool: {tool_name}")
