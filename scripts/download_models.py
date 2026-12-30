@@ -21,7 +21,7 @@ LLM_CANDIDATES = {
     "UD-Q4_K_XL": ("unsloth/Qwen3.5-9B-GGUF", "Qwen3.5-9B-UD-Q4_K_XL.gguf"),
     "Q4_K_M": ("unsloth/Qwen3.5-9B-GGUF", "Qwen3.5-9B-Q4_K_M.gguf"),
 }
-STT_REPO = "Systran/faster-whisper-large-v3-turbo"
+STT_REPO = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
 
 
 def main() -> None:

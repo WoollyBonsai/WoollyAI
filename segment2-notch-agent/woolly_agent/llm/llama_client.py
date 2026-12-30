@@ -74,7 +74,11 @@ class LlamaServerClient(LLMClient):
         try:
             async with httpx.AsyncClient(timeout=2.5) as client:
                 r = await client.get(f"{self.base_url}/health")
-                return r.status_code == 200
+                if r.status_code == 200:
+                    return True
+                # Ollama OpenAI-compatible server exposes /api/tags
+                r2 = await client.get(f"{self.base_url}/api/tags")
+                return r2.status_code == 200
         except Exception:
             return False
 
@@ -106,6 +110,8 @@ class LlamaServerClient(LLMClient):
         }
         if self.reasoning_off:
             payload["chat_template_kwargs"] = {"enable_thinking": False}
+            if ":11434" in self.base_url:
+                payload["think"] = False
         if self.use_gbnf_grammar:
             payload["grammar"] = AGENT_ACTION_GBNF
 

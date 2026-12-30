@@ -44,7 +44,7 @@ class FasterWhisperSTT(STTProvider):
         target = self.model_path
         if not Path(target).exists():
             # Fallback to HuggingFace model ID only when local directory does not exist yet
-            target = "Systran/faster-whisper-large-v3-turbo"
+            target = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
         self._model = WhisperModel(target, device=self.device, compute_type=self.compute_type)
 
     def transcribe(self, pcm16: np.ndarray, sample_rate: int = 16000) -> str:

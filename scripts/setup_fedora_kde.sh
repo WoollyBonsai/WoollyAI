@@ -25,6 +25,7 @@ PKGS=(
   git cmake ninja-build gcc-c++ pkgconf-pkg-config
   ffmpeg pipewire-utils portaudio
   qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt kf6-kwindowsystem-devel
+  vulkan-headers vulkan-loader-devel glslc
   polkit python3 python3-pip
 )
 
@@ -42,10 +43,14 @@ else
   echo "All core RPM dependencies are already installed."
 fi
 
-echo "[2/5] Installing Python dependencies..."
-python3 -m pip install --user --upgrade \
-  fastapi uvicorn websockets numpy onnxruntime faster-whisper soundfile \
-  pydantic aiohttp httpx pytest
+echo "[2/5] Checking Python dependencies..."
+if ! python3 -c "import fastapi, uvicorn, websockets, numpy, onnxruntime, faster_whisper, soundfile, pydantic, aiohttp, httpx, pytest" >/dev/null 2>&1; then
+  python3 -m pip install --user --break-system-packages --upgrade \
+    fastapi uvicorn websockets numpy onnxruntime faster-whisper soundfile \
+    pydantic aiohttp httpx pytest
+else
+  echo "All required Python packages are already installed."
+fi
 
 echo "[3/5] Configuring llama.cpp (llama-server)..."
 LLAMA_DIR="$REPO_ROOT/models/llama.cpp"
@@ -58,8 +63,11 @@ if [ "$SKIP_LLAMA" -eq 0 ]; then
   if [ "$CPU_ONLY" -eq 0 ] && command -v nvcc >/dev/null 2>&1; then
     echo "CUDA toolkit detected (nvcc) — building llama-server with GGML_CUDA=ON"
     CMAKE_FLAGS+=(-DGGML_CUDA=ON)
+  elif [ "$CPU_ONLY" -eq 0 ] && command -v glslc >/dev/null 2>&1 && command -v nvidia-smi >/dev/null 2>&1; then
+    echo "Vulkan shader compiler detected (glslc) — building llama-server with GGML_VULKAN=ON for GPU offload"
+    CMAKE_FLAGS+=(-DGGML_VULKAN=ON)
   elif [ "$CPU_ONLY" -eq 0 ] && command -v nvidia-smi >/dev/null 2>&1; then
-    echo "WARNING: NVIDIA driver detected but 'nvcc' not found. Install cuda-toolkit for GPU offload, or building CPU fallback."
+    echo "WARNING: NVIDIA driver detected but neither 'nvcc' nor 'glslc' found. Building CPU fallback."
     CMAKE_FLAGS+=(-DGGML_CUDA=OFF)
   else
     echo "Building llama-server in CPU mode (ideal for Xeon LAN server or fallback)."

@@ -5,6 +5,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=__WOOLLY_ROOT__
+Environment=GGML_VK_VISIBLE_DEVICES=1
 ExecStart=__WOOLLY_ROOT__/models/llama.cpp/build/bin/llama-server \
   -m __WOOLLY_ROOT__/models/llm/Qwen3.5-9B-UD-Q4_K_XL.gguf \
   --host 127.0.0.1 \
