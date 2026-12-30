@@ -35,8 +35,9 @@ class NotchController : public QObject {
     Q_PROPERTY(QString confirmCwd READ confirmCwd NOTIFY confirmUpdated)
     Q_PROPERTY(QString confirmExplanation READ confirmExplanation NOTIFY confirmUpdated)
 
-    // Response card
+    // Response & error cards
     Q_PROPERTY(QString responseMarkdown READ responseMarkdown NOTIFY responseUpdated)
+    Q_PROPERTY(QString errorText READ errorText NOTIFY errorUpdated)
 
 public:
     explicit NotchController(
@@ -72,6 +73,7 @@ public:
     QString confirmExplanation() const { return m_confirmExplanation; }
 
     QString responseMarkdown() const { return m_responseMarkdown; }
+    QString errorText() const { return m_errorText; }
 
 public slots:
     void toggleListening();
@@ -92,6 +94,7 @@ signals:
     void audioUpdated();
     void confirmUpdated();
     void responseUpdated();
+    void errorUpdated();
     void offlineLockTrayChanged(bool locked);
 
 private slots:
@@ -126,4 +129,5 @@ private:
     QString m_confirmExplanation;
 
     QString m_responseMarkdown;
+    QString m_errorText = QStringLiteral("Command failed");
 };

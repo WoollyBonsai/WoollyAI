@@ -28,30 +28,38 @@ Item {
 
         readonly property string st: notchCtrl.state
         readonly property bool isPeeking: (st === "idle" && !notchCtrl.hideWhenIdle && idleHover.hovered)
+        // Attached to top bezel ONLY during idle and listening; disconnects into a floating pill afterwards!
+        readonly property bool bezelAttached: (st === "idle" || st === "listening")
 
         readonly property int targetWidth: {
             if (st === "idle") {
                 if (notchCtrl.hideWhenIdle && !isPeeking) return 0
-                return isPeeking ? 176 : 128
+                return isPeeking ? 164 : 124
             }
-            if (st === "listening") return 348
-            if (st === "thinking" || st === "tool_running") return 424
-            if (st === "confirm_required") return 524
-            if (st === "responding") return 468
-            return 128
+            if (st === "listening") return 286
+            if (st === "thinking" || st === "tool_running") return 212
+            if (st === "confirm_required") return 392
+            if (st === "responding") return 424
+            if (st === "error") return 296
+            return 124
         }
 
         readonly property int targetHeight: {
             if (st === "idle") {
                 if (notchCtrl.hideWhenIdle && !isPeeking) return 0
-                return isPeeking ? 34 : 8
+                return isPeeking ? 32 : 7
             }
-            if (st === "listening") return 66
-            if (st === "thinking" || st === "tool_running") return 84
-            if (st === "confirm_required") return 226
-            if (st === "responding") return 320
-            return 8
+            if (st === "listening") return 58
+            if (st === "thinking" || st === "tool_running") return 56
+            if (st === "confirm_required") return 184
+            if (st === "responding") return 284
+            if (st === "error") return 58
+            return 7
         }
+
+        readonly property int targetTopMargin: bezelAttached ? 0 : 14
+        readonly property int targetTopRadius: bezelAttached ? 0 : 24
+        readonly property int targetBottomRadius: (st === "idle" && !isPeeking) ? 6 : 24
 
         Connections {
             target: notchCtrl
@@ -63,43 +71,139 @@ Item {
                 } else if (notchCtrl.state === "responding") {
                     winAdapter.activateConfirmFocus(root.hostWindow)
                     responseCard.focusInput()
+                } else if (notchCtrl.state === "error") {
+                    winAdapter.activateConfirmFocus(root.hostWindow)
                 }
             }
             function onSettingsChanged() { root.syncInputRegion() }
         }
 
+        // Concave bezel ears visible only while attached during listening / hover-peek
+        Canvas {
+            id: leftBezelEar
+            width: 14
+            height: 14
+            anchors.top: pill.top
+            anchors.right: pill.left
+            opacity: (notchStage.bezelAttached && (notchStage.st === "listening" || notchStage.isPeeking)) ? 1.0 : 0.0
+            visible: opacity > 0.02
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.reset()
+                ctx.fillStyle = "rgba(18, 22, 32, 0.78)"
+                ctx.beginPath()
+                ctx.moveTo(14, 0)
+                ctx.lineTo(0, 0)
+                ctx.quadraticCurveTo(14, 0, 14, 14)
+                ctx.closePath()
+                ctx.fill()
+            }
+        }
+
+        Canvas {
+            id: rightBezelEar
+            width: 14
+            height: 14
+            anchors.top: pill.top
+            anchors.left: pill.right
+            opacity: leftBezelEar.opacity
+            visible: opacity > 0.02
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.reset()
+                ctx.fillStyle = "rgba(18, 22, 32, 0.78)"
+                ctx.beginPath()
+                ctx.moveTo(0, 0)
+                ctx.lineTo(14, 0)
+                ctx.quadraticCurveTo(0, 0, 0, 14)
+                ctx.closePath()
+                ctx.fill()
+            }
+        }
+
         Rectangle {
             id: pill
             anchors.top: parent.top
+            anchors.topMargin: notchStage.targetTopMargin
             anchors.horizontalCenter: parent.horizontalCenter
             width: notchStage.targetWidth
             height: notchStage.targetHeight
             visible: width > 0 && height > 0
             clip: true
 
-            color: notchCtrl.backgroundColor
-            topLeftRadius: 0
-            topRightRadius: 0
-            bottomLeftRadius: (notchStage.st === "idle" && !notchStage.isPeeking) ? 6 : 20
-            bottomRightRadius: (notchStage.st === "idle" && !notchStage.isPeeking) ? 6 : 20
+            topLeftRadius: notchStage.targetTopRadius
+            topRightRadius: notchStage.targetTopRadius
+            bottomLeftRadius: notchStage.targetBottomRadius
+            bottomRightRadius: notchStage.targetBottomRadius
 
-            border.width: (notchStage.st === "idle" && !notchStage.isPeeking) ? 0.5 : 1.2
-            border.color: {
-                if (notchStage.st === "confirm_required") {
-                    return notchCtrl.confirmTier >= 2 ? "#EF4444" : "#F59E0B"
-                }
-                if (notchCtrl.mode === "brain_escalated") return "#A855F7"
-                return Qt.rgba(0.36, 0.88, 0.90, 0.45)
+            // Single universal translucent liquid-gel gradient readable over both Light and Dark desktops
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(0.16, 0.20, 0.29, 0.74) }
+                GradientStop { position: 0.5; color: Qt.rgba(0.08, 0.10, 0.16, 0.78) }
+                GradientStop { position: 1.0; color: Qt.rgba(0.05, 0.07, 0.11, 0.82) }
             }
 
+            border.width: (notchStage.st === "idle" && !notchStage.isPeeking) ? 0.8 : 1.2
+            border.color: {
+                if (notchStage.st === "error") return Qt.rgba(0.97, 0.44, 0.44, 0.88)
+                if (notchStage.st === "confirm_required") {
+                    return notchCtrl.confirmTier >= 2
+                        ? Qt.rgba(0.94, 0.27, 0.27, 0.85)
+                        : Qt.rgba(0.96, 0.62, 0.04, 0.85)
+                }
+                if (notchCtrl.mode === "brain_escalated") return Qt.rgba(0.66, 0.33, 0.97, 0.68)
+                if (notchStage.st !== "idle") return Qt.rgba(0.36, 0.88, 0.90, 0.52)
+                return Qt.rgba(1.0, 1.0, 1.0, 0.26)
+            }
+
+            onXChanged: root.syncInputRegion()
+            onYChanged: root.syncInputRegion()
             onWidthChanged: root.syncInputRegion()
             onHeightChanged: root.syncInputRegion()
 
+            Behavior on anchors.topMargin {
+                SpringAnimation { spring: 4.2; damping: 0.38; mass: 1.0 }
+            }
+            Behavior on topLeftRadius {
+                SpringAnimation { spring: 4.2; damping: 0.42 }
+            }
+            Behavior on topRightRadius {
+                SpringAnimation { spring: 4.2; damping: 0.42 }
+            }
+            Behavior on bottomLeftRadius {
+                SpringAnimation { spring: 4.2; damping: 0.42 }
+            }
+            Behavior on bottomRightRadius {
+                SpringAnimation { spring: 4.2; damping: 0.42 }
+            }
             Behavior on width {
-                SpringAnimation { spring: 4.5; damping: 0.36; mass: 1.0 }
+                SpringAnimation { spring: 4.4; damping: 0.36; mass: 1.0 }
             }
             Behavior on height {
-                SpringAnimation { spring: 4.5; damping: 0.36; mass: 1.0 }
+                SpringAnimation { spring: 4.4; damping: 0.36; mass: 1.0 }
+            }
+
+            // Inner glossy gel rim highlight
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 1
+                topLeftRadius: Math.max(0, pill.topLeftRadius - 1)
+                topRightRadius: Math.max(0, pill.topRightRadius - 1)
+                bottomLeftRadius: Math.max(0, pill.bottomLeftRadius - 1)
+                bottomRightRadius: Math.max(0, pill.bottomRightRadius - 1)
+                color: "transparent"
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.16)
+            }
+
+            // 3 drifting liquid-gel bubbles that activate and glide on state transitions
+            GelBubbles {
+                anchors.fill: parent
+                activationKey: notchStage.st + "_" + (notchStage.isPeeking ? "peek" : "rest")
+                active: notchStage.st !== "idle" || notchStage.isPeeking
+                tintA: notchCtrl.mode === "brain_escalated" ? "#C084FC" : "#5CE1E6"
+                tintB: notchStage.st === "error" ? "#F87171" : "#7B61FF"
             }
 
             HoverHandler {
@@ -107,7 +211,7 @@ Item {
                 onHoveredChanged: root.syncInputRegion()
             }
 
-            // State 1b: Hover Peek Pill
+            // State 1b: Subtle Hover Peek
             RowLayout {
                 anchors.centerIn: parent
                 visible: notchStage.isPeeking
@@ -118,122 +222,114 @@ Item {
                     badgeSize: 20
                 }
                 Text {
-                    text: notchCtrl.wsConnected ? "Woolly Ready" : "Offline UI"
-                    color: "#CBD5E1"
-                    font.pixelSize: 11
-                    font.bold: true
+                    text: "Woolly"
+                    color: "#F1F5F9"
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                }
+
+                TapHandler {
+                    onTapped: notchCtrl.toggleListening()
                 }
             }
 
-            // State 2: Listening
+            // State 2: Listening (attached top-bezel pill, minimal copy)
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 16
+                anchors.leftMargin: 14
                 anchors.rightMargin: 14
                 visible: notchStage.st === "listening"
-                spacing: 12
+                spacing: 14
 
                 LogoBadge {
                     logoSource: notchCtrl.logoUrl
                     pulsing: true
-                    badgeSize: 34
+                    badgeSize: 36
                 }
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    WaveformBars {
-                        bars: notchCtrl.audioBars
-                        accent: notchCtrl.accentColor
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: notchCtrl.partialTranscript.length > 0
-                            ? notchCtrl.partialTranscript
-                            : "Listening... speak naturally"
-                        color: "#94A3B8"
-                        font.pixelSize: 11
-                        elide: Text.ElideRight
-                    }
+                WaveformBars {
+                    Layout.alignment: Qt.AlignVCenter
+                    bars: notchCtrl.audioBars
+                    accent: notchCtrl.accentColor
                 }
+
+                Item { Layout.fillWidth: true }
 
                 Button {
-                    text: "Stop"
+                    id: stopBtn
                     onClicked: notchCtrl.stopListening()
-                    contentItem: Text { text: "Stop"; color: "#FCA5A5"; font.pixelSize: 11; font.bold: true }
                     background: Rectangle {
-                        implicitWidth: 46; implicitHeight: 28; radius: 8
-                        color: "#450A0A"; border.color: "#EF4444"
+                        implicitWidth: 34
+                        implicitHeight: 34
+                        radius: 17
+                        color: stopBtn.hovered ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
+                        border.color: Qt.rgba(1, 1, 1, 0.24)
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 11
+                            height: 11
+                            radius: 2.5
+                            color: "#F8FAFC"
+                        }
                     }
                 }
             }
 
-            // State 3: Thinking / Tool Running
+            // State 3: Working (detached floating pill: spinner + 3 dots + close)
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 16
+                anchors.leftMargin: 14
+                anchors.rightMargin: 12
                 visible: notchStage.st === "thinking" || notchStage.st === "tool_running"
-                spacing: 12
+                spacing: 14
 
                 LogoBadge {
                     logoSource: notchCtrl.logoUrl
                     spinningRing: true
-                    badgeSize: 36
+                    accent: notchCtrl.mode === "brain_escalated" ? "#C084FC" : "#5CE1E6"
+                    badgeSize: 34
                 }
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
+                WorkingDots {
+                    Layout.alignment: Qt.AlignVCenter
+                }
 
-                    RowLayout {
-                        spacing: 6
-                        Rectangle {
-                            radius: 5
-                            color: notchCtrl.mode === "brain_escalated" ? "#3B0764" : "#083344"
-                            border.color: notchCtrl.mode === "brain_escalated" ? "#A855F7" : "#06B6D4"
-                            implicitWidth: modeTxt.implicitWidth + 12
-                            implicitHeight: 19
-                            Text {
-                                id: modeTxt
-                                anchors.centerIn: parent
-                                text: notchCtrl.mode === "brain_escalated"
-                                    ? "Brain Escalated (" + notchCtrl.brainProvider + ")"
-                                    : "Offline Local"
-                                color: notchCtrl.mode === "brain_escalated" ? "#E9D5FF" : "#A5F3FC"
-                                font.pixelSize: 10
-                                font.bold: true
-                            }
-                        }
+                Item { Layout.fillWidth: true }
+
+                Button {
+                    id: cancelWorkBtn
+                    onClicked: notchCtrl.collapseToIdle()
+                    contentItem: Text {
+                        text: "✕"
+                        color: "#CBD5E1"
+                        font.pixelSize: 12
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                     }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: notchCtrl.statusText
-                        color: "#E2E8F0"
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
+                    background: Rectangle {
+                        implicitWidth: 26
+                        implicitHeight: 26
+                        radius: 13
+                        color: cancelWorkBtn.hovered ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
                     }
                 }
             }
 
-            // State 4: Safety Confirmation Gate (Highest Priority)
+            // State 4: Confirm (detached floating pill, default focus on Deny)
             ConfirmCard {
                 id: confirmCard
                 anchors.fill: parent
                 visible: notchStage.st === "confirm_required"
                 tier: notchCtrl.confirmTier
-                riskLabel: notchCtrl.confirmRiskLabel
-                reason: notchCtrl.confirmReason
+                kind: notchCtrl.confirmKind
                 commandText: notchCtrl.confirmCommand
                 cwdText: notchCtrl.confirmCwd
-                explanation: notchCtrl.confirmExplanation
                 onDecided: function(approved) {
                     notchCtrl.sendConfirmDecision(approved)
                 }
             }
 
-            // State 5: Response & Silent Quick-Chat
+            // State 5: Answer (detached floating pill)
             ResponseCard {
                 id: responseCard
                 anchors.fill: parent
@@ -241,6 +337,15 @@ Item {
                 markdownText: notchCtrl.responseMarkdown
                 accent: notchCtrl.accentColor
                 onSubmitChat: function(txt) { notchCtrl.submitText(txt) }
+                onCloseRequested: notchCtrl.collapseToIdle()
+            }
+
+            // State 6: Error (detached floating pill)
+            ErrorCard {
+                id: errorCard
+                anchors.fill: parent
+                visible: notchStage.st === "error"
+                errorText: notchCtrl.errorText
                 onCloseRequested: notchCtrl.collapseToIdle()
             }
 

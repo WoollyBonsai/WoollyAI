@@ -2,9 +2,9 @@
 """Interactive Notch UI State Simulator (`demo_notch_states.py`).
 
 Simulates the daemon WebSocket server (`ws://127.0.0.1:8766`) so you can preview
-all 5 animated Notch UI states—including the live 12-bar waveform, Tier 1/Tier 2
-Safety Gate confirmation cards, and Markdown quick-chat response—without loading
-any LLM or STT model.
+all 6 animated Notch UI states—including the bezel-to-floating-pill detachment,
+gel bubbles, 12-bar waveform, working dots, confirmation card, answer card,
+and error pill—without loading any LLM or STT model.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import argparse
 import asyncio
 import json
 import math
-import time
 import websockets
 from websockets.asyncio.server import ServerConnection
 
@@ -25,7 +24,7 @@ async def run_demo_sequence(ws: ServerConnection, loop_forever: bool = True) -> 
         await ws.send(json.dumps(obj))
 
     while True:
-        # 1. Idle
+        # 1. Idle (attached slim bezel pill)
         await send({
             "type": "state_changed",
             "state": "idle",
@@ -34,98 +33,80 @@ async def run_demo_sequence(ws: ServerConnection, loop_forever: bool = True) -> 
             "status_text": "Ready",
             "offline_only_lock": True,
         })
-        await asyncio.sleep(2.2)
+        await asyncio.sleep(2.0)
 
-        # 2. Listening with reactive 12-bar waveform
+        # 2. Listening (attached top-bezel notch with 12-bar reactive waveform)
         await send({
             "type": "state_changed",
             "state": "listening",
             "mode": "offline_local",
             "brain_provider": "none",
-            "status_text": "Listening...",
+            "status_text": "",
             "offline_only_lock": True,
         })
-        for i in range(45):
+        for _ in range(42):
             step_t += 0.18
             bars = [
-                round(0.2 + 0.75 * abs(math.sin(step_t + k * 0.45)), 3)
+                round(0.18 + 0.78 * abs(math.sin(step_t + k * 0.45)), 3)
                 for k in range(12)
             ]
-            partial = "check disk space and git status" if i > 18 else "check disk space..."
             await send({
                 "type": "audio_level",
                 "rms_dbfs": -14.2,
                 "bars": bars,
-                "partial_transcript": partial,
+                "partial_transcript": "",
             })
             await asyncio.sleep(0.06)
 
-        # 3. Thinking / Tool Running (Offline Local)
+        # 3. Working (disconnects from top bezel -> floating gel pill with spinner + 3 dots)
         await send({
             "type": "state_changed",
             "state": "tool_running",
             "mode": "offline_local",
             "brain_provider": "none",
-            "status_text": "Running `df -h && git status`...",
+            "status_text": "",
             "offline_only_lock": True,
         })
         await asyncio.sleep(2.4)
 
-        # 3b. Brain Escalated indicator preview
-        await send({
-            "type": "state_changed",
-            "state": "thinking",
-            "mode": "brain_escalated",
-            "brain_provider": "antigravity",
-            "status_text": "Brain Escalated: Reviewing multi-file plan...",
-            "offline_only_lock": False,
-        })
-        await asyncio.sleep(2.2)
-
-        # 4. Safety Confirmation Gate (Tier 2 Crimson)
-        await send({
-            "type": "state_changed",
-            "state": "confirm_required",
-            "mode": "offline_local",
-            "brain_provider": "none",
-            "status_text": "Awaiting confirmation",
-            "offline_only_lock": True,
-        })
+        # 4. Confirm (floating pill, Tier 2 crimson dot + literal command + Allow once / Deny)
         await send({
             "type": "confirm_required",
             "request_id": "demo_tier2",
             "kind": "shell_safety",
             "tier": 2,
-            "risk_label": "TIER 2 — SUDO / PRIVILEGE ESCALATION",
-            "reason": "Privilege escalation via 'sudo' wrapping 'dnf check-update'",
+            "risk_label": "TIER 2",
+            "reason": "Privilege escalation",
             "command": "sudo dnf check-update",
-            "cwd": "/home/woolly/Work/WoollyAI",
-            "explanation": "Requests administrator privileges via pkexec to check Fedora updates.",
+            "cwd": "/home/user",
+            "explanation": "Checks Fedora package updates as admin.",
         })
-        await asyncio.sleep(4.0)
+        await asyncio.sleep(3.5)
 
-        # 5. Responding with Markdown + code block + quick-chat input
-        await send({
-            "type": "state_changed",
-            "state": "responding",
-            "mode": "offline_local",
-            "brain_provider": "none",
-            "status_text": "Ready",
-            "offline_only_lock": True,
-        })
+        # 5. Answer (floating pill, Copy + Close + Markdown + Ask... pill)
         await send({
             "type": "response_done",
             "request_id": "demo_resp",
             "markdown": (
-                "### System Check Complete\n"
-                "- Root `/` free: **142 GiB**\n"
-                "- Git branch: `main` (clean)\n\n"
+                "Root `/` has **142 GiB** free out of **475 GiB**.\n\n"
                 "```bash\ndf -h / && git status -sb\n```"
             ),
             "tools_used": [{"name": "shell_exec", "tier": 0, "exit_code": 0}],
             "error": None,
         })
-        await asyncio.sleep(5.0)
+        await asyncio.sleep(4.2)
+
+        # 6. Error (floating pill, ! icon + Command failed + Close)
+        await send({
+            "type": "state_changed",
+            "state": "error",
+            "mode": "offline_local",
+            "brain_provider": "none",
+            "status_text": "Command failed",
+            "offline_only_lock": True,
+        })
+        await asyncio.sleep(2.8)
+
         if not loop_forever:
             break
 
@@ -140,17 +121,9 @@ async def serve_demo(host: str, port: int, once: bool) -> None:
                 print("UI -> Demo:", msg)
                 if msg.get("type") == "submit_text":
                     await ws.send(json.dumps({
-                        "type": "state_changed",
-                        "state": "responding",
-                        "mode": "offline_local",
-                        "brain_provider": "none",
-                        "status_text": "Echo",
-                        "offline_only_lock": True,
-                    }))
-                    await ws.send(json.dumps({
                         "type": "response_done",
                         "request_id": "demo_chat",
-                        "markdown": f"**Demo Echo:** `{msg.get('text')}`",
+                        "markdown": f"**Echo:** `{msg.get('text')}`",
                         "tools_used": [],
                         "error": None,
                     }))
@@ -160,12 +133,12 @@ async def serve_demo(host: str, port: int, once: bool) -> None:
             demo_task.cancel()
 
     async with websockets.serve(handler, host, port):
-        print(f"Demo WS server listening on ws://{host}:{port}. Launch woolly-notch-ui to preview all 5 states.")
+        print(f"Demo WS server listening on ws://{host}:{port}. Launch woolly-notch-ui to preview all 6 states.")
         await asyncio.Future()
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Preview all 5 Woolly Notch UI animated states")
+    parser = argparse.ArgumentParser(description="Preview all 6 Woolly Notch UI animated states")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--once", action="store_true")

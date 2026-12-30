@@ -29,9 +29,12 @@ qt_add_qml_module(woolly-notch-ui
         src/qml/adapters/WaylandLayerShellAdapter.qml
         src/qml/adapters/FallbackWindowAdapter.qml
         src/qml/components/LogoBadge.qml
+        src/qml/components/GelBubbles.qml
         src/qml/components/WaveformBars.qml
+        src/qml/components/WorkingDots.qml
         src/qml/components/ConfirmCard.qml
         src/qml/components/ResponseCard.qml
+        src/qml/components/ErrorCard.qml
 )
 
 target_link_libraries(woolly-notch-ui PRIVATE

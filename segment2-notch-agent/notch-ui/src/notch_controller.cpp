@@ -28,7 +28,7 @@ NotchController::NotchController(
     m_collapseTimer->setSingleShot(true);
     m_collapseTimer->setInterval(35000);
     connect(m_collapseTimer, &QTimer::timeout, this, [this]() {
-        if (m_state == QStringLiteral("responding")) {
+        if (m_state == QStringLiteral("responding") || m_state == QStringLiteral("error")) {
             collapseToIdle();
         }
     });
@@ -145,11 +145,15 @@ void NotchController::onWsMessage(const QString& raw) {
         m_mode = obj.value(QStringLiteral("mode")).toString(QStringLiteral("offline_local"));
         m_brainProvider = obj.value(QStringLiteral("brain_provider")).toString(QStringLiteral("none"));
         m_statusText = obj.value(QStringLiteral("status_text")).toString(QStringLiteral("Ready"));
+        if (m_state == QStringLiteral("error")) {
+            m_errorText = m_statusText.isEmpty() ? QStringLiteral("Command failed") : m_statusText;
+            emit errorUpdated();
+        }
         if (obj.contains(QStringLiteral("offline_only_lock"))) {
             m_offlineOnlyLock = obj.value(QStringLiteral("offline_only_lock")).toBool(true);
             emit offlineLockTrayChanged(m_offlineOnlyLock);
         }
-        if (m_state == QStringLiteral("responding")) {
+        if (m_state == QStringLiteral("responding") || m_state == QStringLiteral("error")) {
             m_collapseTimer->start();
         } else {
             m_collapseTimer->stop();
@@ -180,10 +184,20 @@ void NotchController::onWsMessage(const QString& raw) {
         emit confirmUpdated();
         emit stateChanged();
     } else if (type == QStringLiteral("response_done")) {
-        m_state = QStringLiteral("responding");
-        m_responseMarkdown = obj.value(QStringLiteral("markdown")).toString();
-        m_collapseTimer->start();
-        emit responseUpdated();
-        emit stateChanged();
+        const QString err = obj.value(QStringLiteral("error")).toString().trimmed();
+        const QString md = obj.value(QStringLiteral("markdown")).toString().trimmed();
+        if (!err.isEmpty() && md.isEmpty()) {
+            m_state = QStringLiteral("error");
+            m_errorText = err;
+            m_collapseTimer->start();
+            emit errorUpdated();
+            emit stateChanged();
+        } else {
+            m_state = QStringLiteral("responding");
+            m_responseMarkdown = md.isEmpty() ? err : md;
+            m_collapseTimer->start();
+            emit responseUpdated();
+            emit stateChanged();
+        }
     }
 }

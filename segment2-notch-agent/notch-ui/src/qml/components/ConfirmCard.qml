@@ -5,11 +5,9 @@ import QtQuick.Layouts
 Item {
     id: root
     property int tier: 2
-    property string riskLabel: "TIER 2 — SUDO / PRIVILEGE ESCALATION"
-    property string reason: ""
+    property string kind: "shell_safety"
     property string commandText: ""
     property string cwdText: ""
-    property string explanation: ""
 
     signal decided(bool approved)
 
@@ -17,54 +15,48 @@ Item {
         denyBtn.forceActiveFocus()
     }
 
-    readonly property color tierColor: tier >= 2 ? "#EF4444" : "#F59E0B"
+    readonly property color dotColor: tier >= 2 ? "#EF4444" : "#F59E0B"
+    readonly property string shortTitle: {
+        if (kind === "brain_escalation") return "Escalate to Brain?"
+        if (tier >= 2) return "Run as admin?"
+        return "Allow workspace change?"
+    }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 8
+        anchors.margins: 16
+        spacing: 10
 
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
 
             Rectangle {
-                radius: 6
-                color: Qt.rgba(root.tierColor.r, root.tierColor.g, root.tierColor.b, 0.18)
-                border.color: root.tierColor
-                border.width: 1
-                implicitWidth: badgeTxt.implicitWidth + 16
-                implicitHeight: 24
-
-                Text {
-                    id: badgeTxt
-                    anchors.centerIn: parent
-                    text: root.riskLabel
-                    color: root.tierColor
-                    font.pixelSize: 11
-                    font.bold: true
-                }
+                width: 8
+                height: 8
+                radius: 4
+                color: root.dotColor
             }
 
             Text {
                 Layout.fillWidth: true
-                text: root.reason
-                color: "#CBD5E1"
-                font.pixelSize: 11
-                elide: Text.ElideRight
+                text: root.shortTitle
+                color: "#F8FAFC"
+                font.pixelSize: 13
+                font.bold: true
             }
         }
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 62
-            radius: 8
-            color: "#07090D"
-            border.color: "#1F2937"
+            Layout.preferredHeight: 58
+            radius: 12
+            color: Qt.rgba(0, 0, 0, 0.34)
+            border.color: Qt.rgba(1, 1, 1, 0.14)
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 8
+                anchors.margins: 10
                 spacing: 3
 
                 Text {
@@ -77,22 +69,13 @@ Item {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: "cwd: " + root.cwdText
-                    color: "#64748B"
+                    text: "in " + root.cwdText
+                    color: "#94A3B8"
                     font.family: "JetBrains Mono"
-                    font.pixelSize: 10
+                    font.pixelSize: 11
                     elide: Text.ElideMiddle
                 }
             }
-        }
-
-        Text {
-            Layout.fillWidth: true
-            text: root.explanation
-            color: "#94A3B8"
-            font.pixelSize: 11
-            wrapMode: Text.WordWrap
-            maximumLineCount: 2
         }
 
         RowLayout {
@@ -102,30 +85,30 @@ Item {
             Item { Layout.fillWidth: true }
 
             Button {
-                id: approveBtn
-                text: "Approve Once"
+                id: allowBtn
+                text: "Allow once"
                 onClicked: root.decided(true)
                 contentItem: Text {
-                    text: approveBtn.text
-                    color: "#F8FAFC"
+                    text: allowBtn.text
+                    color: "#E2E8F0"
                     font.pixelSize: 12
-                    font.bold: true
+                    font.weight: Font.Medium
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
                 background: Rectangle {
-                    implicitWidth: 116
+                    implicitWidth: 96
                     implicitHeight: 32
-                    radius: 8
-                    color: approveBtn.hovered ? "#1E293B" : "#111827"
-                    border.color: root.tierColor
-                    border.width: 1.2
+                    radius: 16
+                    color: allowBtn.hovered ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                    border.color: Qt.rgba(1, 1, 1, 0.25)
+                    border.width: 1
                 }
             }
 
             Button {
                 id: denyBtn
-                text: "Deny / Cancel (Esc)"
+                text: "Deny"
                 focus: true
                 onClicked: root.decided(false)
                 Keys.onReturnPressed: root.decided(false)
@@ -133,18 +116,18 @@ Item {
                 Keys.onEscapePressed: root.decided(false)
                 contentItem: Text {
                     text: denyBtn.text
-                    color: "#FFFFFF"
+                    color: "#0F172A"
                     font.pixelSize: 12
                     font.bold: true
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
                 background: Rectangle {
-                    implicitWidth: 152
+                    implicitWidth: 82
                     implicitHeight: 32
-                    radius: 8
-                    color: denyBtn.activeFocus ? "#DC2626" : "#991B1B"
-                    border.color: "#FCA5A5"
+                    radius: 16
+                    color: denyBtn.hovered ? "#FFFFFF" : "#F1F5F9"
+                    border.color: denyBtn.activeFocus ? root.dotColor : "#FFFFFF"
                     border.width: denyBtn.activeFocus ? 2 : 1
                 }
             }

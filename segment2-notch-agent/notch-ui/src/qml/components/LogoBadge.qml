@@ -12,56 +12,50 @@ Item {
     height: badgeSize
 
     Rectangle {
-        id: ring
-        anchors.centerIn: parent
-        width: parent.width + 6
-        height: parent.height + 6
+        anchors.fill: parent
         radius: width / 2
-        color: "transparent"
-        border.width: root.spinningRing ? 2.2 : 1.2
-        border.color: root.spinningRing ? root.accent : Qt.rgba(0.36, 0.88, 0.90, 0.35)
-        opacity: root.pulsing ? 0.95 : 0.75
+        color: Qt.rgba(1, 1, 1, 0.08)
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.22)
 
         SequentialAnimation on scale {
             running: root.pulsing
             loops: Animation.Infinite
-            NumberAnimation { from: 0.94; to: 1.12; duration: 650; easing.type: Easing.InOutSine }
-            NumberAnimation { from: 1.12; to: 0.94; duration: 650; easing.type: Easing.InOutSine }
+            NumberAnimation { from: 0.94; to: 1.08; duration: 650; easing.type: Easing.InOutSine }
+            NumberAnimation { from: 1.08; to: 0.94; duration: 650; easing.type: Easing.InOutSine }
         }
     }
 
-    Rectangle {
-        id: spinnerArc
+    Canvas {
+        id: arcCanvas
         visible: root.spinningRing
         anchors.centerIn: parent
-        width: parent.width + 8
-        height: parent.height + 8
-        radius: width / 2
-        color: "transparent"
-        border.width: 2
-        border.color: "transparent"
-        Rectangle {
-            width: 8
-            height: 8
-            radius: 4
-            color: root.accent
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.top: parent.top
-            anchors.topMargin: -2
+        width: root.badgeSize + 8
+        height: root.badgeSize + 8
+        onPaint: {
+            var ctx = getContext("2d")
+            ctx.reset()
+            ctx.strokeStyle = root.accent
+            ctx.lineWidth = 2.2
+            ctx.lineCap = "round"
+            ctx.beginPath()
+            ctx.arc(width / 2, height / 2, (width / 2) - 2, -Math.PI * 0.45, Math.PI * 0.25)
+            ctx.stroke()
         }
+        onVisibleChanged: if (visible) requestPaint()
         RotationAnimator on rotation {
             running: root.spinningRing
             from: 0
             to: 360
-            duration: 1200
+            duration: 1050
             loops: Animation.Infinite
         }
     }
 
     Image {
         anchors.centerIn: parent
-        width: root.badgeSize
-        height: root.badgeSize
+        width: root.badgeSize - 6
+        height: root.badgeSize - 6
         source: root.logoSource
         fillMode: Image.PreserveAspectFit
         smooth: true

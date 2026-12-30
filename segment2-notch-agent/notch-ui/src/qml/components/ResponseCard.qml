@@ -16,38 +16,52 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 8
+        anchors.margins: 16
+        spacing: 10
 
         RowLayout {
             Layout.fillWidth: true
-            Text {
-                text: "Woolly Local Hand"
-                color: root.accent
-                font.pixelSize: 12
-                font.bold: true
-            }
+            spacing: 6
+
             Item { Layout.fillWidth: true }
+
             Button {
-                text: "Copy"
+                id: copyBtn
                 onClicked: {
                     copyHelper.text = root.markdownText
                     copyHelper.selectAll()
                     copyHelper.copy()
                 }
-                contentItem: Text { text: "Copy"; color: "#CBD5E1"; font.pixelSize: 11 }
+                contentItem: Text {
+                    text: "⧉"
+                    color: "#CBD5E1"
+                    font.pixelSize: 13
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
                 background: Rectangle {
-                    implicitWidth: 48; implicitHeight: 22; radius: 6
-                    color: "#161B26"; border.color: "#293548"
+                    implicitWidth: 26
+                    implicitHeight: 26
+                    radius: 13
+                    color: copyBtn.hovered ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
                 }
             }
+
             Button {
-                text: "Esc"
+                id: closeBtn
                 onClicked: root.closeRequested()
-                contentItem: Text { text: "Esc"; color: "#94A3B8"; font.pixelSize: 11 }
+                contentItem: Text {
+                    text: "✕"
+                    color: "#CBD5E1"
+                    font.pixelSize: 12
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
                 background: Rectangle {
-                    implicitWidth: 40; implicitHeight: 22; radius: 6
-                    color: "#161B26"; border.color: "#293548"
+                    implicitWidth: 26
+                    implicitHeight: 26
+                    radius: 13
+                    color: closeBtn.hovered ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
                 }
             }
         }
@@ -64,41 +78,36 @@ Item {
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.Wrap
-                color: "#E2E8F0"
+                color: "#F1F5F9"
                 font.pixelSize: 13
-                selectionColor: "#2563EB"
+                selectionColor: "#3B82F6"
             }
         }
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 36
-            radius: 9
-            color: "#07090D"
-            border.color: chatInput.activeFocus ? root.accent : "#263147"
+            Layout.preferredHeight: 38
+            radius: 19
+            color: Qt.rgba(0, 0, 0, 0.28)
+            border.color: chatInput.activeFocus ? root.accent : Qt.rgba(1, 1, 1, 0.20)
 
-            RowLayout {
+            TextField {
+                id: chatInput
                 anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 6
-                spacing: 6
-
-                TextField {
-                    id: chatInput
-                    Layout.fillWidth: true
-                    placeholderText: "Type silently to Woolly (Enter to send, Esc to close)..."
-                    placeholderTextColor: "#64748B"
-                    color: "#F8FAFC"
-                    font.pixelSize: 12
-                    background: null
-                    onAccepted: {
-                        if (text.trim().length > 0) {
-                            root.submitChat(text)
-                            text = ""
-                        }
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                placeholderText: "Ask..."
+                placeholderTextColor: "#94A3B8"
+                color: "#F8FAFC"
+                font.pixelSize: 13
+                background: null
+                onAccepted: {
+                    if (text.trim().length > 0) {
+                        root.submitChat(text)
+                        text = ""
                     }
-                    Keys.onEscapePressed: root.closeRequested()
                 }
+                Keys.onEscapePressed: root.closeRequested()
             }
         }
     }

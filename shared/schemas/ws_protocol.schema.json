@@ -10,7 +10,7 @@
         "type": { "const": "state_changed" },
         "state": {
           "type": "string",
-          "enum": ["idle", "listening", "thinking", "tool_running", "confirm_required", "responding"]
+          "enum": ["idle", "listening", "thinking", "tool_running", "confirm_required", "responding", "error"]
         },
         "mode": {
           "type": "string",
