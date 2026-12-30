@@ -13,11 +13,11 @@ bool WindowAdapter::isWayland() const {
 
 void WindowAdapter::updateInputRegion(QWindow* window, int x, int y, int w, int h, bool clickThrough) {
     if (!window) return;
+    // Use setMask only (never toggle WindowTransparentForInput via setFlag on a live Wayland surface,
+    // which destroys/recreates the wl_surface).
     if (clickThrough || w <= 0 || h <= 0) {
-        window->setMask(QRegion(0, 0, 1, 1)); // minimal non-interactive region when click-through
-        window->setFlag(Qt::WindowTransparentForInput, true);
+        window->setMask(QRegion(0, 0, 1, 1));
     } else {
-        window->setFlag(Qt::WindowTransparentForInput, false);
         window->setMask(QRegion(x, y, w, h));
     }
 }
@@ -33,6 +33,5 @@ void WindowAdapter::centerTopFallback(QWindow* window) {
 
 void WindowAdapter::activateConfirmFocus(QWindow* window) {
     if (!window) return;
-    window->setFlag(Qt::WindowTransparentForInput, false);
     window->requestActivate();
 }

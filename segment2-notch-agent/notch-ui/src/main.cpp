@@ -98,7 +98,10 @@ int main(int argc, char* argv[]) {
     engine.addImportPath(QStringLiteral("/usr/lib64/qt6/qml"));
     engine.rootContext()->setContextProperty(QStringLiteral("notchCtrl"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("winAdapter"), &windowAdapter);
-    engine.loadFromModule("WoollyNotch", "Main");
+    const char* entryComponent = windowAdapter.isWayland()
+        ? "WaylandLayerShellAdapter"
+        : "FallbackWindowAdapter";
+    engine.loadFromModule("WoollyNotch", entryComponent);
 
     if (engine.rootObjects().isEmpty()) {
         return 1;

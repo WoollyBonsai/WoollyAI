@@ -5,30 +5,13 @@ import "components"
 
 Item {
     id: root
-
-    Loader {
-        id: windowLoader
-        source: winAdapter.isWayland
-            ? "adapters/WaylandLayerShellAdapter.qml"
-            : "adapters/FallbackWindowAdapter.qml"
-
-        onLoaded: {
-            var win = item
-            win.acceptKeyboardFocus = Qt.binding(function() {
-                return notchCtrl.state === "confirm_required" || notchCtrl.state === "responding"
-            })
-            notchStage.parent = win.contentItem
-            notchStage.anchors.fill = win.contentItem
-            syncInputRegion()
-        }
-    }
+    property var hostWindow: null
 
     function syncInputRegion() {
-        var win = windowLoader.item
-        if (!win) return
+        if (!root.hostWindow) return
         var isIdleHidden = (notchCtrl.state === "idle" && notchCtrl.hideWhenIdle && !idleHover.hovered)
         winAdapter.updateInputRegion(
-            win,
+            root.hostWindow,
             pill.x,
             pill.y,
             pill.width,
@@ -37,8 +20,11 @@ Item {
         )
     }
 
+    Component.onCompleted: syncInputRegion()
+
     Item {
         id: notchStage
+        anchors.fill: parent
 
         readonly property string st: notchCtrl.state
         readonly property bool isPeeking: (st === "idle" && !notchCtrl.hideWhenIdle && idleHover.hovered)
@@ -58,25 +44,24 @@ Item {
         readonly property int targetHeight: {
             if (st === "idle") {
                 if (notchCtrl.hideWhenIdle && !isPeeking) return 0
-                return isPeeking ? 34 : 7
+                return isPeeking ? 34 : 8
             }
             if (st === "listening") return 66
             if (st === "thinking" || st === "tool_running") return 84
             if (st === "confirm_required") return 226
             if (st === "responding") return 320
-            return 7
+            return 8
         }
 
         Connections {
             target: notchCtrl
             function onStateChanged() {
                 root.syncInputRegion()
-                var win = windowLoader.item
                 if (notchCtrl.state === "confirm_required") {
-                    winAdapter.activateConfirmFocus(win)
+                    winAdapter.activateConfirmFocus(root.hostWindow)
                     confirmCard.focusDenyButton()
                 } else if (notchCtrl.state === "responding") {
-                    winAdapter.activateConfirmFocus(win)
+                    winAdapter.activateConfirmFocus(root.hostWindow)
                     responseCard.focusInput()
                 }
             }

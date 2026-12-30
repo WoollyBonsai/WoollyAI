@@ -1,23 +1,28 @@
 import QtQuick
 import QtQuick.Window
 import org.kde.layershell 1.0 as LayerShell
+import ".."
 
 Window {
     id: rootWindow
-    property bool acceptKeyboardFocus: false
 
     visible: true
     width: 560
     height: 420
     color: "transparent"
-    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
     LayerShell.Window.exclusionZone: -1
     LayerShell.Window.wantsToBeOnActiveScreen: true
     LayerShell.Window.scope: "woolly-notch"
-    LayerShell.Window.keyboardInteractivity: acceptKeyboardFocus
+    LayerShell.Window.keyboardInteractivity: (notchCtrl.state === "confirm_required" || notchCtrl.state === "responding")
         ? LayerShell.Window.KeyboardInteractivityOnDemand
         : LayerShell.Window.KeyboardInteractivityNone
+
+    Main {
+        anchors.fill: parent
+        hostWindow: rootWindow
+    }
 }
