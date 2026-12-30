@@ -24,7 +24,7 @@ echo "[1/5] Checking Fedora KDE Plasma 6 system dependencies..."
 PKGS=(
   git cmake ninja-build gcc-c++ pkgconf-pkg-config
   ffmpeg pipewire-utils portaudio
-  qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt
+  qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt kf6-kwindowsystem-devel
   polkit python3 python3-pip
 )
 

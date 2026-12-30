@@ -12,11 +12,13 @@ Item {
         var isIdleHidden = (notchCtrl.state === "idle" && notchCtrl.hideWhenIdle && !idleHover.hovered)
         winAdapter.updateInputRegion(
             root.hostWindow,
-            pill.x,
-            pill.y,
-            pill.width,
-            pill.height,
-            isIdleHidden
+            Math.round(pill.x),
+            Math.round(pill.y),
+            Math.round(pill.width),
+            Math.round(pill.height),
+            isIdleHidden,
+            Math.round(pill.topLeftRadius),
+            Math.round(pill.bottomLeftRadius)
         )
     }
 
@@ -91,7 +93,7 @@ Item {
             onPaint: {
                 var ctx = getContext("2d")
                 ctx.reset()
-                ctx.fillStyle = "rgba(18, 22, 32, 0.78)"
+                ctx.fillStyle = "rgba(255, 255, 255, 0.24)"
                 ctx.beginPath()
                 ctx.moveTo(14, 0)
                 ctx.lineTo(0, 0)
@@ -112,7 +114,7 @@ Item {
             onPaint: {
                 var ctx = getContext("2d")
                 ctx.reset()
-                ctx.fillStyle = "rgba(18, 22, 32, 0.78)"
+                ctx.fillStyle = "rgba(255, 255, 255, 0.24)"
                 ctx.beginPath()
                 ctx.moveTo(0, 0)
                 ctx.lineTo(14, 0)
@@ -137,14 +139,14 @@ Item {
             bottomLeftRadius: notchStage.targetBottomRadius
             bottomRightRadius: notchStage.targetBottomRadius
 
-            // Single universal translucent liquid-gel gradient readable over both Light and Dark desktops
+            // Apple Liquid Glass fill over KWin live Wayland blur (universal for Light & Dark themes)
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0.16, 0.20, 0.29, 0.74) }
-                GradientStop { position: 0.5; color: Qt.rgba(0.08, 0.10, 0.16, 0.78) }
-                GradientStop { position: 1.0; color: Qt.rgba(0.05, 0.07, 0.11, 0.82) }
+                GradientStop { position: 0.0; color: Qt.rgba(1.0, 1.0, 1.0, 0.24) }
+                GradientStop { position: 0.35; color: Qt.rgba(0.16, 0.20, 0.28, 0.32) }
+                GradientStop { position: 1.0; color: Qt.rgba(0.06, 0.09, 0.14, 0.44) }
             }
 
-            border.width: (notchStage.st === "idle" && !notchStage.isPeeking) ? 0.8 : 1.2
+            border.width: (notchStage.st === "idle" && !notchStage.isPeeking) ? 0.9 : 1.3
             border.color: {
                 if (notchStage.st === "error") return Qt.rgba(0.97, 0.44, 0.44, 0.88)
                 if (notchStage.st === "confirm_required") {
@@ -152,15 +154,17 @@ Item {
                         ? Qt.rgba(0.94, 0.27, 0.27, 0.85)
                         : Qt.rgba(0.96, 0.62, 0.04, 0.85)
                 }
-                if (notchCtrl.mode === "brain_escalated") return Qt.rgba(0.66, 0.33, 0.97, 0.68)
-                if (notchStage.st !== "idle") return Qt.rgba(0.36, 0.88, 0.90, 0.52)
-                return Qt.rgba(1.0, 1.0, 1.0, 0.26)
+                if (notchCtrl.mode === "brain_escalated") return Qt.rgba(0.75, 0.52, 0.99, 0.72)
+                if (notchStage.st !== "idle") return Qt.rgba(1.0, 1.0, 1.0, 0.52)
+                return Qt.rgba(1.0, 1.0, 1.0, 0.42)
             }
 
             onXChanged: root.syncInputRegion()
             onYChanged: root.syncInputRegion()
             onWidthChanged: root.syncInputRegion()
             onHeightChanged: root.syncInputRegion()
+            onTopLeftRadiusChanged: root.syncInputRegion()
+            onBottomLeftRadiusChanged: root.syncInputRegion()
 
             Behavior on anchors.topMargin {
                 SpringAnimation { spring: 4.2; damping: 0.38; mass: 1.0 }
@@ -184,7 +188,21 @@ Item {
                 SpringAnimation { spring: 4.4; damping: 0.36; mass: 1.0 }
             }
 
-            // Inner glossy gel rim highlight
+            // Liquid Glass top specular caustic sheen
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: Math.min(parent.height * 0.48, 36)
+                topLeftRadius: pill.topLeftRadius
+                topRightRadius: pill.topRightRadius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.28) }
+                    GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.0) }
+                }
+            }
+
+            // Inner dual-rim contrast hairline (keeps edges legible on both pure white & dark backgrounds)
             Rectangle {
                 anchors.fill: parent
                 anchors.margins: 1
@@ -194,7 +212,7 @@ Item {
                 bottomRightRadius: Math.max(0, pill.bottomRightRadius - 1)
                 color: "transparent"
                 border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.16)
+                border.color: Qt.rgba(0, 0, 0, 0.22)
             }
 
             // 3 drifting liquid-gel bubbles that activate and glide on state transitions

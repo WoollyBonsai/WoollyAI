@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Quick Network DBus)
+find_package(KF6WindowSystem QUIET)
 
 qt_standard_project_setup()
 
@@ -45,3 +46,8 @@ target_link_libraries(woolly-notch-ui PRIVATE
     Qt6::Network
     Qt6::DBus
 )
+
+if(KF6WindowSystem_FOUND)
+    target_link_libraries(woolly-notch-ui PRIVATE KF6::WindowSystem)
+    target_compile_definitions(woolly-notch-ui PRIVATE WOOLLY_HAS_KWINDOWSYSTEM=1)
+endif()
