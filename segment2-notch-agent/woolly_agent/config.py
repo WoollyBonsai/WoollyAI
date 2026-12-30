@@ -51,6 +51,14 @@ class AgentConfig:
     antigravity_a2a_url: str = "http://127.0.0.1:8790"
     claude_code_command: str = "claude"
     claude_code_args: list[str] = field(default_factory=lambda: ["mcp", "serve"])
+    # Future Vision & Active GUI Control (5-6 GB VRAM budget)
+    vision_enabled: bool = False
+    vision_backend: str = "spectacle_wayland"
+    vision_max_width: int = 1280
+    vision_max_images_in_context: int = 2
+    vram_budget_gb: float = 5.5
+    gui_control_enabled: bool = False
+    gui_control_backend: str = "ydotool"
 
 
 def find_repo_root(start: Path | None = None) -> Path:
@@ -74,6 +82,8 @@ def load_config(config_path: Path | None = None) -> AgentConfig:
     tts = raw.get("tts", {})
     ag = raw.get("agent", {})
     br = raw.get("brain_escalation", {})
+    vis = raw.get("vision", {})
+    gui = raw.get("gui_control", {})
 
     def _resolve(val: str) -> Path:
         p = Path(val)
@@ -125,4 +135,11 @@ def load_config(config_path: Path | None = None) -> AgentConfig:
         antigravity_a2a_url=str(br.get("antigravity_a2a_url", "http://127.0.0.1:8790")),
         claude_code_command=str(br.get("claude_code_command", "claude")),
         claude_code_args=[str(x) for x in br.get("claude_code_args", ["mcp", "serve"])],
+        vision_enabled=bool(vis.get("enabled", False)),
+        vision_backend=str(vis.get("backend", "spectacle_wayland")),
+        vision_max_width=int(vis.get("max_width", 1280)),
+        vision_max_images_in_context=int(vis.get("max_images_in_context", 2)),
+        vram_budget_gb=float(vis.get("vram_budget_gb", 5.5)),
+        gui_control_enabled=bool(gui.get("enabled", False)),
+        gui_control_backend=str(gui.get("backend", "ydotool")),
     )

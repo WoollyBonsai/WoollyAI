@@ -20,8 +20,14 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 LLM_CANDIDATES = {
     "qwen3-4b": ("unsloth/Qwen3-4B-Instruct-2507-GGUF", "Qwen3-4B-Instruct-2507-UD-Q4_K_XL.gguf"),
     "qwen3-4b-q4km": ("unsloth/Qwen3-4B-Instruct-2507-GGUF", "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"),
+    "qwen3-vl-4b": ("unsloth/Qwen3-VL-4B-Instruct-GGUF", "Qwen3-VL-4B-Instruct-UD-Q4_K_XL.gguf"),
+    "qwen3.5-4b": ("unsloth/Qwen3.5-4B-GGUF", "Qwen3.5-4B-UD-Q4_K_XL.gguf"),
     "qwen3.5-9b": ("unsloth/Qwen3.5-9B-GGUF", "Qwen3.5-9B-UD-Q4_K_XL.gguf"),
     "qwen3.5-9b-q4km": ("unsloth/Qwen3.5-9B-GGUF", "Qwen3.5-9B-Q4_K_M.gguf"),
+}
+MMPROJ_CANDIDATES = {
+    "qwen3-vl-4b": ("unsloth/Qwen3-VL-4B-Instruct-GGUF", "mmproj-F16.gguf", "mmproj-Qwen3-VL-4B-F16.gguf"),
+    "qwen3.5-4b": ("unsloth/Qwen3.5-4B-GGUF", "mmproj-F16.gguf", "mmproj-Qwen3.5-4B-F16.gguf"),
 }
 STT_REPO = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
 
@@ -61,6 +67,13 @@ def main() -> None:
             local_dir=str(llm_dir),
         )
         print(f"LLM ready: {llm_target}")
+        if args.quant in MMPROJ_CANDIDATES:
+            m_repo, m_remote, m_local = MMPROJ_CANDIDATES[args.quant]
+            print(f"Downloading vision projector {m_repo}/{m_remote} -> {llm_dir / m_local} ...")
+            downloaded = Path(hf_hub_download(repo_id=m_repo, filename=m_remote, local_dir=str(llm_dir)))
+            if downloaded.name != m_local:
+                downloaded.replace(llm_dir / m_local)
+            print(f"Vision mmproj ready: {llm_dir / m_local}")
 
     if not args.skip_stt:
         print(f"Downloading {STT_REPO} -> {stt_dir} ...")

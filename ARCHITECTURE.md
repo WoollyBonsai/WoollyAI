@@ -151,7 +151,43 @@ All UI ↔ Daemon communication uses JSON messages validated against `shared/sch
 
 ---
 
-## 5. Security & Offline Boundaries
+## 5. Vision, Screen-Reading & Active GUI Control (5–6 GB VRAM Budget)
+
+To operate software that has neither an MCP server nor a CLI, Segment 2 is architected around a **unified 4B Vision-Language Model (VLM)** rather than stacking a separate OCR/vision processor + LLM:
+
+### A. Why a Single 4B VLM Fits the 5–6 GB VRAM Ceiling Best
+| Component | Disk Size | VRAM Footprint | Notes |
+| :--- | :---: | :---: | :--- |
+| **LLM Weights (`Qwen3-VL-4B-Instruct-UD-Q4_K_XL.gguf` or `Qwen3-4B`)** | `2.37 GB` | `~2.60 GB` | Fast non-thinking tool dispatch + general convo |
+| **Vision Projector (`mmproj-F16.gguf`)** | `0.78 GB` | `~0.85 GB` | Loaded in `llama-server --mmproj` |
+| **8K–12K Context KV Cache + Compute Buffers** | — | `~1.0–1.4 GB` | Enough room for convo + tool observations |
+| **Whisper STT (`whisper-server` on AMD Radeon 780M `Vulkan0`)** | `0.57 GB` | **`0.00 GB` NVIDIA VRAM** | Runs on iGPU so NVIDIA VRAM is never split |
+| **Total NVIDIA RTX 5060 VRAM** | — | **`~4.4–4.9 GB / 8.0 GB`** | Safely inside `5–6 GB` ceiling with `3+ GB` margin |
+
+Running a separate image processor alongside a 4B LLM would consume two model graphs, add serialization hops, and tighten VRAM headroom. A single unified 4B VLM (`Qwen3-VL-4B-Instruct` or `Qwen3.5-4B` + `mmproj`) handles pure text conversations with zero vision overhead when no image is attached, and natively grounds GUI coordinates (`0..1000` normalized space) when a screenshot is attached.
+
+### B. Anti-Hallucination Screen-Reading Strategy (On-Demand, Not 30 FPS)
+Feeding continuous live screen frames into an LLM overflows an 8K–16K context window in seconds and triggers severe hallucinations. Instead, Woolly uses **bounded, event-driven visual observation**:
+1. **Downscaled Capture:** Screenshots are captured on demand (`ScreenCaptureAdapter`) and resized to **`max_width = 1280 px`** (~600–900 vision tokens per frame).
+2. **Sliding Visual Context:** Only the **most recent 1–2 screenshots** are retained in active LLM messages (`max_images_in_context = 2`); older frames are dropped from the turn history while keeping text observations.
+3. **Active GUI Loop (`CAPTURE -> GROUND -> SAFETY_GATE -> ACT -> VERIFY`):** Every virtual mouse/keyboard action is followed by a fresh capture to verify the UI actually changed before taking the next step.
+
+### C. Screen & Virtual Input Platform Adapters
+- **Screen Capture (`woolly_agent/adapters/screen.py` -> `ScreenCaptureAdapter`):**
+  - **Fedora KDE Wayland:** `SpectacleWaylandAdapter` (`spectacle -b -n -o`) + FFmpeg resize (or future PipeWire `xdg-desktop-portal` ScreenCast stream).
+  - **Future Ports:** `grim` (Hyprland/Sway), DXGI / `mss` (Windows), ScreenCaptureKit / `screencapture` (macOS).
+- **Virtual Keyboard & Mouse (`woolly_agent/adapters/gui_input.py` -> `GUIInputAdapter`):**
+  - Accepts normalized `0..1000` coordinates from the VLM and maps them deterministically to screen pixels.
+  - **Fedora Wayland:** `YdotoolWaylandInputAdapter` (`ydotool` / `/dev/uinput`) or future KDE `libei` RemoteDesktop portal.
+  - **Safety Gate:** GUI actions (`gui_click`, `gui_type`, `gui_hotkey`) are disabled by default (`[gui_control].enabled = false`), require Tier 1/Tier 2 confirmation in the Notch UI when enabled, and abort immediately on `Esc`.
+
+### D. Two-Way Brain–Hand Role Split (Ready for Antigravity)
+- **Local Hand (`4B` VLM on `127.0.0.1`):** Everyday conversation, system/file/git inspection, local SQLite FTS5 memory, and local GUI visual control.
+- **External Brain (Antigravity / Coding Agents over A2A + MCP):** Multi-file software engineering, deep debugging, and complex planning—to be orchestrated two-way later.
+
+---
+
+## 6. Security & Offline Boundaries
 
 1. **Network Hard Lock:** By default `offline_only_lock = true` and every daemon socket binds to `127.0.0.1` only.
 2. **Non-Bypassable Safety Gate:** All shell execution—whether initiated by the local Qwen3.5-9B Hand, an internal MCP call, or an escalated Antigravity/Claude Code A2A/MCP call—must pass through `SafetyGate.evaluate(command, cwd)` before any subprocess runs.

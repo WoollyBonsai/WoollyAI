@@ -81,3 +81,17 @@ idle_height = 6
 accent_color = "#5CE1E6"
 background_color = "#0D0F14"
 auto_collapse_seconds = 35
+
+[vision]
+# Future on-demand screen reading via unified 4B VLM (Qwen3-VL-4B-Instruct + mmproj <= 5.5 GB VRAM)
+enabled = false
+backend = "spectacle_wayland" # "spectacle_wayland" | "mock"
+max_width = 1280              # Bounded resolution prevents context bloat & hallucination
+max_images_in_context = 2
+vram_budget_gb = 5.5
+
+[gui_control]
+# Virtual mouse/keyboard automation (disabled until explicitly opted in; strictly SafetyGate-governed)
+enabled = false
+backend = "ydotool"           # "ydotool" | "mock"
+require_confirm_for_input = true

@@ -39,11 +39,24 @@ AGENT_ACTION_JSON_SCHEMA: dict[str, Any] = {
 }
 
 
+def build_multimodal_user_message(text: str, image_data_url: str | None = None) -> dict[str, Any]:
+    """Build OpenAI-compatible text or multimodal user message for `llama-server --mmproj`."""
+    if not image_data_url:
+        return {"role": "user", "content": text}
+    return {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": text},
+            {"type": "image_url", "image_url": {"url": image_data_url}},
+        ],
+    }
+
+
 class LLMClient(ABC):
     @abstractmethod
     async def plan_next_step(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         allowed_tools: list[str],
     ) -> AgentActionPlan:
         raise NotImplementedError
@@ -84,7 +97,7 @@ class LlamaServerClient(LLMClient):
 
     async def plan_next_step(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         allowed_tools: list[str],
     ) -> AgentActionPlan:
         schema = dict(AGENT_ACTION_JSON_SCHEMA)
