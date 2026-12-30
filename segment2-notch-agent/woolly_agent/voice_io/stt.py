@@ -117,8 +117,9 @@ class WhisperCppServerSTT(STTProvider):
             resp.raise_for_status()
             data = resp.json()
             text = str(data.get("text", "")).strip()
-            # Filter whisper.cpp blank/silence tokens
-            if text in ("[BLANK_AUDIO]", "(silence)", "[Silence]"):
+            # Filter whisper.cpp blank/silence hallucinations
+            cleaned = text.strip().lower().rstrip(".!?")
+            if cleaned in ("", "[blank_audio]", "(silence)", "[silence]", "thank you", "thanks for watching", "you"):
                 return ""
             return text
         except Exception:

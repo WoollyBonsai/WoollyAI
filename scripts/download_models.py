@@ -18,15 +18,17 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 LLM_CANDIDATES = {
-    "UD-Q4_K_XL": ("unsloth/Qwen3.5-9B-GGUF", "Qwen3.5-9B-UD-Q4_K_XL.gguf"),
-    "Q4_K_M": ("unsloth/Qwen3.5-9B-GGUF", "Qwen3.5-9B-Q4_K_M.gguf"),
+    "qwen3-4b": ("unsloth/Qwen3-4B-Instruct-2507-GGUF", "Qwen3-4B-Instruct-2507-UD-Q4_K_XL.gguf"),
+    "qwen3-4b-q4km": ("unsloth/Qwen3-4B-Instruct-2507-GGUF", "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"),
+    "qwen3.5-9b": ("unsloth/Qwen3.5-9B-GGUF", "Qwen3.5-9B-UD-Q4_K_XL.gguf"),
+    "qwen3.5-9b-q4km": ("unsloth/Qwen3.5-9B-GGUF", "Qwen3.5-9B-Q4_K_M.gguf"),
 }
 STT_REPO = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download offline Woolly Local AI models")
-    parser.add_argument("--quant", choices=list(LLM_CANDIDATES), default="UD-Q4_K_XL")
+    parser.add_argument("--quant", choices=list(LLM_CANDIDATES), default="qwen3-4b")
     parser.add_argument("--skip-llm", action="store_true")
     parser.add_argument("--skip-stt", action="store_true")
     parser.add_argument("--verify-only", action="store_true")

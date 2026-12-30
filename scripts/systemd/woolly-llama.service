@@ -1,5 +1,5 @@
 [Unit]
-Description=Woolly Local AI — llama.cpp Server (Qwen3.5-9B)
+Description=Woolly Local AI — llama.cpp Server (Qwen3-4B-Instruct-2507)
 After=network.target
 
 [Service]
@@ -7,12 +7,12 @@ Type=simple
 WorkingDirectory=__WOOLLY_ROOT__
 Environment=GGML_VK_VISIBLE_DEVICES=1
 ExecStart=__WOOLLY_ROOT__/models/llama.cpp/build/bin/llama-server \
-  -m __WOOLLY_ROOT__/models/llm/Qwen3.5-9B-UD-Q4_K_XL.gguf \
+  -m __WOOLLY_ROOT__/models/llm/Qwen3-4B-Instruct-2507-UD-Q4_K_XL.gguf \
   --host 127.0.0.1 \
   --port 8080 \
   -c 8192 \
   -ngl 99 \
-  --reasoning-budget 0
+  --reasoning off
 Restart=on-failure
 RestartSec=3
 

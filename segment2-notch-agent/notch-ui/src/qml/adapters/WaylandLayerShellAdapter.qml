@@ -17,11 +17,16 @@ Window {
     LayerShell.Window.exclusionZone: -1
     LayerShell.Window.wantsToBeOnActiveScreen: true
     LayerShell.Window.scope: "woolly-notch"
-    LayerShell.Window.keyboardInteractivity: (notchCtrl.state === "confirm_required" || notchCtrl.state === "responding")
+    LayerShell.Window.keyboardInteractivity: (
+        notchCtrl.state === "confirm_required"
+        || notchCtrl.state === "responding"
+        || mainContent.inlineInputActive
+    )
         ? LayerShell.Window.KeyboardInteractivityOnDemand
         : LayerShell.Window.KeyboardInteractivityNone
 
     Main {
+        id: mainContent
         anchors.fill: parent
         hostWindow: rootWindow
     }

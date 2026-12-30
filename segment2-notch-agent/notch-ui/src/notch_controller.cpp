@@ -98,10 +98,16 @@ void NotchController::submitText(const QString& text) {
     emit stateChanged();
 }
 
-void NotchController::sendConfirmDecision(bool approved) {
-    sendJson(QJsonObject{{QStringLiteral("type"), QStringLiteral("confirm_decision")},
-                         {QStringLiteral("request_id"), m_confirmRequestId},
-                         {QStringLiteral("approved"), approved}});
+void NotchController::sendConfirmDecision(bool approved, const QString& password) {
+    QJsonObject obj{
+        {QStringLiteral("type"), QStringLiteral("confirm_decision")},
+        {QStringLiteral("request_id"), m_confirmRequestId},
+        {QStringLiteral("approved"), approved}
+    };
+    if (approved && !password.isEmpty()) {
+        obj.insert(QStringLiteral("password"), password);
+    }
+    sendJson(obj);
     m_state = approved ? QStringLiteral("tool_running") : QStringLiteral("thinking");
     m_statusText = approved ? QStringLiteral("Approved — executing...") : QStringLiteral("Denied by user");
     emit stateChanged();
@@ -181,6 +187,7 @@ void NotchController::onWsMessage(const QString& raw) {
         m_confirmCommand = obj.value(QStringLiteral("command")).toString();
         m_confirmCwd = obj.value(QStringLiteral("cwd")).toString();
         m_confirmExplanation = obj.value(QStringLiteral("explanation")).toString();
+        m_confirmRequiresPassword = obj.value(QStringLiteral("requires_password")).toBool(false);
         emit confirmUpdated();
         emit stateChanged();
     } else if (type == QStringLiteral("response_done")) {

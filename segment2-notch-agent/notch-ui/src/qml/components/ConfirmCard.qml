@@ -8,16 +8,19 @@ Item {
     property string kind: "shell_safety"
     property string commandText: ""
     property string cwdText: ""
+    property bool requiresPassword: false
 
-    signal decided(bool approved)
+    signal decided(bool approved, string password)
 
     function focusDenyButton() {
+        pwInput.text = ""
         denyBtn.forceActiveFocus()
     }
 
     readonly property color dotColor: tier >= 2 ? "#EF4444" : "#F59E0B"
     readonly property string shortTitle: {
         if (kind === "brain_escalation") return "Escalate to Brain?"
+        if (requiresPassword) return "Password required"
         if (tier >= 2) return "Run as admin?"
         return "Allow workspace change?"
     }
@@ -25,7 +28,7 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 16
-        spacing: 10
+        spacing: 9
 
         RowLayout {
             Layout.fillWidth: true
@@ -49,14 +52,14 @@ Item {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 58
+            Layout.preferredHeight: 54
             radius: 12
             color: Qt.rgba(0, 0, 0, 0.34)
             border.color: Qt.rgba(1, 1, 1, 0.14)
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 10
+                anchors.margins: 9
                 spacing: 3
 
                 Text {
@@ -78,6 +81,38 @@ Item {
             }
         }
 
+        // Ephemeral masked sudo password prompt (never logged or stored)
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 34
+            visible: root.requiresPassword
+            radius: 11
+            color: Qt.rgba(0, 0, 0, 0.38)
+            border.color: pwInput.activeFocus ? "#5CE1E6" : Qt.rgba(1, 1, 1, 0.22)
+
+            TextField {
+                id: pwInput
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                echoMode: TextInput.Password
+                placeholderText: "Sudo password (Enter to run, Esc to deny)..."
+                placeholderTextColor: "#94A3B8"
+                color: "#F8FAFC"
+                font.pixelSize: 12
+                background: null
+                onAccepted: {
+                    var pw = text
+                    text = ""
+                    root.decided(true, pw)
+                }
+                Keys.onEscapePressed: {
+                    text = ""
+                    root.decided(false, "")
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
@@ -87,7 +122,11 @@ Item {
             Button {
                 id: allowBtn
                 text: "Allow once"
-                onClicked: root.decided(true)
+                onClicked: {
+                    var pw = pwInput.text
+                    pwInput.text = ""
+                    root.decided(true, pw)
+                }
                 contentItem: Text {
                     text: allowBtn.text
                     color: "#E2E8F0"
@@ -110,10 +149,22 @@ Item {
                 id: denyBtn
                 text: "Deny"
                 focus: true
-                onClicked: root.decided(false)
-                Keys.onReturnPressed: root.decided(false)
-                Keys.onEnterPressed: root.decided(false)
-                Keys.onEscapePressed: root.decided(false)
+                onClicked: {
+                    pwInput.text = ""
+                    root.decided(false, "")
+                }
+                Keys.onReturnPressed: {
+                    pwInput.text = ""
+                    root.decided(false, "")
+                }
+                Keys.onEnterPressed: {
+                    pwInput.text = ""
+                    root.decided(false, "")
+                }
+                Keys.onEscapePressed: {
+                    pwInput.text = ""
+                    root.decided(false, "")
+                }
                 contentItem: Text {
                     text: denyBtn.text
                     color: "#0F172A"

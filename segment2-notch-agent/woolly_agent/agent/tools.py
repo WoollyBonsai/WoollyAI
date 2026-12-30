@@ -138,10 +138,24 @@ class ToolRegistry:
             raise PermissionError(f"Path '{resolved}' is outside allowed workspaces: {self.allowed_workspaces}")
         return resolved
 
+    def _safe_cwd(self, raw_cwd: str | None) -> Path:
+        if not raw_cwd:
+            return self.default_cwd
+        p = Path(os.path.expanduser(raw_cwd))
+        if not p.is_absolute():
+            p = self.default_cwd / p
+        try:
+            resolved = p.resolve()
+            if resolved.is_dir():
+                return resolved
+        except Exception:
+            pass
+        return self.default_cwd
+
     def assess_safety(self, tool_name: str, parsed_args: BaseModel) -> SafetyDecision:
         if tool_name == "shell_exec":
             assert isinstance(parsed_args, ShellExecArgs)
-            cwd = Path(parsed_args.cwd).resolve() if parsed_args.cwd else self.default_cwd
+            cwd = self._safe_cwd(parsed_args.cwd)
             return self.safety_gate.evaluate(parsed_args.command, cwd=cwd)
 
         if tool_name == "fs_write":
@@ -168,7 +182,7 @@ class ToolRegistry:
 
         if tool_name == "git_inspect":
             assert isinstance(parsed_args, GitInspectArgs)
-            cwd = Path(parsed_args.cwd).resolve() if parsed_args.cwd else self.default_cwd
+            cwd = self._safe_cwd(parsed_args.cwd)
             return self.safety_gate.evaluate(f"git {parsed_args.action}", cwd=cwd)
 
         # fs_read, fs_list, system_monitor, memory_search, memory_save are safe local operations
@@ -181,17 +195,50 @@ class ToolRegistry:
             explanation=f"Runs built-in tool {tool_name}.",
         )
 
+    @staticmethod
+    def _read_linux_ram_swap() -> dict[str, Any]:
+        meminfo_path = Path("/proc/meminfo")
+        if not meminfo_path.is_file():
+            return {}
+        vals: dict[str, int] = {}
+        for line in meminfo_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            parts = line.split(":")
+            if len(parts) == 2:
+                num_str = parts[1].strip().split()[0]
+                if num_str.isdigit():
+                    vals[parts[0].strip()] = int(num_str)  # kB
+        kb_to_gb = 1.0 / (1024.0 * 1024.0)
+        total_kb = vals.get("MemTotal", 0)
+        avail_kb = vals.get("MemAvailable", vals.get("MemFree", 0))
+        used_kb = max(0, total_kb - avail_kb)
+        swap_total_kb = vals.get("SwapTotal", 0)
+        swap_free_kb = vals.get("SwapFree", 0)
+        return {
+            "ram_total_gb": round(total_kb * kb_to_gb, 2),
+            "ram_used_gb": round(used_kb * kb_to_gb, 2),
+            "ram_available_gb": round(avail_kb * kb_to_gb, 2),
+            "ram_used_percent": round((used_kb / total_kb) * 100.0, 1) if total_kb else 0.0,
+            "swap_total_gb": round(swap_total_kb * kb_to_gb, 2),
+            "swap_free_gb": round(swap_free_kb * kb_to_gb, 2),
+        }
+
     async def execute(
         self,
         tool_name: str,
         parsed_args: BaseModel,
         decision: SafetyDecision,
+        sudo_password: str | None = None,
     ) -> ToolExecutionResult:
         if tool_name == "shell_exec":
             assert isinstance(parsed_args, ShellExecArgs)
-            cwd = Path(parsed_args.cwd).resolve() if parsed_args.cwd else self.default_cwd
+            cwd = self._safe_cwd(parsed_args.cwd)
             if decision.requires_elevation and decision.elevated_argv:
-                elev = await self.elevation_adapter.elevate_and_run(decision.elevated_argv, cwd=cwd)
+                elev = await self.elevation_adapter.elevate_and_run(
+                    decision.elevated_argv,
+                    cwd=cwd,
+                    timeout_s=120.0,
+                    password=sudo_password,
+                )
                 out, t1 = truncate_bytes(elev.stdout, self.max_stdout_bytes)
                 err, t2 = truncate_bytes(elev.stderr, self.max_stderr_bytes)
                 return ToolExecutionResult(
@@ -209,11 +256,11 @@ class ToolRegistry:
                 stderr=asyncio.subprocess.PIPE,
             )
             try:
-                out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=45.0)
+                out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=120.0)
             except asyncio.TimeoutError:
                 proc.kill()
                 return ToolExecutionResult(
-                    ok=False, exit_code=124, stdout="", stderr="Command timed out after 45s", tier=decision.tier
+                    ok=False, exit_code=124, stdout="", stderr="Command timed out after 120s", tier=decision.tier
                 )
             out, t1 = truncate_bytes(out_b.decode("utf-8", errors="replace"), self.max_stdout_bytes)
             err, t2 = truncate_bytes(err_b.decode("utf-8", errors="replace"), self.max_stderr_bytes)
@@ -254,7 +301,7 @@ class ToolRegistry:
 
         if tool_name == "git_inspect":
             assert isinstance(parsed_args, GitInspectArgs)
-            cwd = Path(parsed_args.cwd).resolve() if parsed_args.cwd else self.default_cwd
+            cwd = self._safe_cwd(parsed_args.cwd)
             sub = ["git", parsed_args.action]
             if parsed_args.action == "log":
                 sub.extend(["-n", "10", "--oneline"])
@@ -269,11 +316,13 @@ class ToolRegistry:
 
         if tool_name == "system_monitor":
             disk = shutil.disk_usage(self.default_cwd)
-            info = {
+            mem_stats = self._read_linux_ram_swap()
+            info: dict[str, Any] = {
                 "cwd": str(self.default_cwd),
+                **mem_stats,
                 "disk_total_gb": round(disk.total / (1024**3), 2),
                 "disk_free_gb": round(disk.free / (1024**3), 2),
-                "load_avg": os.getloadavg() if hasattr(os, "getloadavg") else None,
+                "load_avg": [round(x, 2) for x in os.getloadavg()] if hasattr(os, "getloadavg") else None,
             }
             return ToolExecutionResult(ok=True, exit_code=0, stdout=json.dumps(info, indent=2), stderr="", tier=decision.tier)
 

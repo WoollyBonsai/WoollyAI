@@ -101,7 +101,7 @@ class WoollyDaemon:
         )
 
         self.ws_clients: set[ServerConnection] = set()
-        self.pending_confirms: dict[str, asyncio.Future[bool]] = {}
+        self.pending_confirms: dict[str, asyncio.Future[tuple[bool, str | None]]] = {}
         self.is_listening = False
         self.active_turn_task: asyncio.Task | None = None
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -136,19 +136,19 @@ class WoollyDaemon:
         for ws in dead:
             self.ws_clients.discard(ws)
 
-    async def request_ui_confirm(self, payload: dict[str, Any]) -> bool:
+    async def request_ui_confirm(self, payload: dict[str, Any]) -> tuple[bool, str | None]:
         if not self.ws_clients:
             # Fail closed when no interactive UI is connected
-            return False
+            return False, None
         req_id = payload["request_id"]
         loop = asyncio.get_running_loop()
-        fut: asyncio.Future[bool] = loop.create_future()
+        fut: asyncio.Future[tuple[bool, str | None]] = loop.create_future()
         self.pending_confirms[req_id] = fut
         await self.broadcast(payload)
         try:
             return await asyncio.wait_for(fut, timeout=120.0)
         except asyncio.TimeoutError:
-            return False
+            return False, None
         finally:
             self.pending_confirms.pop(req_id, None)
 
@@ -241,9 +241,12 @@ class WoollyDaemon:
         elif mtype == "confirm_decision":
             req_id = str(msg.get("request_id", ""))
             approved = bool(msg.get("approved", False))
+            password = msg.get("password")
+            pw_str = str(password) if (approved and password) else None
             fut = self.pending_confirms.get(req_id)
             if fut is not None and not fut.done():
-                fut.set_result(approved)
+                fut.set_result((approved, pw_str))
+            del password, pw_str
         elif mtype == "toggle_offline_lock":
             enabled = bool(msg.get("enabled", True))
             self.orchestrator.offline_only_lock = enabled
@@ -260,7 +263,7 @@ class WoollyDaemon:
         elif mtype == "cancel_turn":
             for req_id, fut in list(self.pending_confirms.items()):
                 if not fut.done():
-                    fut.set_result(False)
+                    fut.set_result((False, None))
             if self.is_listening:
                 self.is_listening = False
                 self.audio_input.stop_stream()

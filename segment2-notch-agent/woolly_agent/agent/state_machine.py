@@ -58,7 +58,7 @@ class TurnResult:
     error: str | None = None
 
 
-ConfirmCallback = Callable[[dict[str, Any]], Awaitable[bool]]
+ConfirmCallback = Callable[[dict[str, Any]], Awaitable[bool | tuple[bool, str | None]]]
 EventCallback = Callable[[dict[str, Any]], Awaitable[None]]
 BrainEscalationCallback = Callable[[str, str], Awaitable[str]]
 
@@ -107,17 +107,29 @@ class AgentOrchestrator:
             })
 
     def _build_system_prompt(self, user_text: str) -> str:
-        snippets = self.memory.search(user_text, limit=4)
+        snippets = self.memory.search(user_text, limit=3)
         mem_block = "\n".join(f"- [{s.kind}] {s.title}: {s.content}" for s in snippets) or "(none)"
+        cwd = str(self.tools.default_cwd)
         return (
-            "You are Woolly Local Hand, a strict offline desktop assistant on Fedora KDE.\n"
-            "Rules:\n"
-            "1. Only call registered tools listed below with exact JSON keys in `arguments_json`.\n"
-            "2. When `action` is `tool_call`, set `final_markdown` to `\"\"` (empty string).\n"
-            "3. NEVER fabricate command output, exit codes, or file contents.\n"
-            "4. When `action` is `final_answer`, set `tool_name` to `\"\"`, `arguments_json` to `\"{}\"` and write concise Markdown grounded strictly in tool observations.\n"
+            "You are Woolly Local Hand, a precise offline Fedora Linux desktop assistant.\n"
+            f"Default working directory (cwd): {cwd} (never invent '/home/user').\n"
+            "Tool routing rules:\n"
+            "- RAM / memory / swap / disk / CPU load -> use `system_monitor` (`{}`).\n"
+            "- Save a user note or reminder -> use `memory_save`.\n"
+            "- Recall saved user notes -> use `memory_search`.\n"
+            "- Git status / diff / log -> use `git_inspect`.\n"
+            "- Linux commands (`ip addr`, `ps`, `df`, `ls`, `sudo dnf ...`) -> use `shell_exec` (omit `cwd` or use the default cwd).\n"
+            "- Read/list/write workspace files -> use `fs_read` / `fs_list` / `fs_write`.\n"
+            "Formatting rules:\n"
+            "1. When `action` is `tool_call`, set `final_markdown` to `\"\"`.\n"
+            "2. NEVER invent output; report exact tool observations or denials honestly.\n"
+            "3. When `action` is `final_answer`, set `tool_name` to `\"\"`, `arguments_json` to `\"{}\"`.\n"
+            "Examples:\n"
+            '- User: "check RAM" -> {"action":"tool_call","tool_name":"system_monitor","arguments_json":"{}","final_markdown":""}\n'
+            '- User: "show ip addresses" -> {"action":"tool_call","tool_name":"shell_exec","arguments_json":"{\\"command\\": \\"ip -br addr\\"}","final_markdown":""}\n'
+            '- User: "check fedora updates with sudo" -> {"action":"tool_call","tool_name":"shell_exec","arguments_json":"{\\"command\\": \\"sudo dnf check-update\\"}","final_markdown":""}\n'
             f"Registered tools:\n{self.tools.tool_descriptions_text()}\n"
-            f"Relevant local memory:\n{mem_block}\n"
+            f"Saved notes matching query:\n{mem_block}\n"
             "Respond strictly in the JSON schema."
         )
 
@@ -185,6 +197,7 @@ class AgentOrchestrator:
             # SAFETY_GATE
             decision = self.tools.assess_safety(plan.tool_name, parsed_args)
             approved = True
+            sudo_password: str | None = None
             if decision.tier > SafetyTier.TIER_0_AUTO:
                 await self._transition(AgentState.SAFETY_GATE, f"Awaiting confirmation ({decision.risk_label})", history)
                 confirm_payload = {
@@ -197,11 +210,16 @@ class AgentOrchestrator:
                     "command": decision.command,
                     "cwd": decision.cwd,
                     "explanation": decision.explanation,
+                    "requires_password": decision.requires_elevation,
                 }
                 if self.on_confirm is None:
                     approved = False
                 else:
-                    approved = await self.on_confirm(confirm_payload)
+                    res_confirm = await self.on_confirm(confirm_payload)
+                    if isinstance(res_confirm, tuple):
+                        approved, sudo_password = bool(res_confirm[0]), res_confirm[1]
+                    else:
+                        approved = bool(res_confirm)
 
             self.audit.record("safety_decision", {
                 "request_id": request_id,
@@ -214,6 +232,7 @@ class AgentOrchestrator:
             })
 
             if not approved:
+                sudo_password = None
                 any_denial = True
                 last_tool_error = f"User denied {decision.risk_label} action: `{decision.command}`."
                 tools_used.append({"name": plan.tool_name, "tier": int(decision.tier), "exit_code": -1, "denied": True})
@@ -225,7 +244,9 @@ class AgentOrchestrator:
             await self._transition(AgentState.EXECUTE, f"Running `{decision.command[:48]}`...", history)
             exec_res = None
             try:
-                exec_res = await self.tools.execute(plan.tool_name, parsed_args, decision)
+                exec_res = await self.tools.execute(
+                    plan.tool_name, parsed_args, decision, sudo_password=sudo_password
+                )
             except Exception as exc:
                 consecutive_failures += 1
                 last_tool_error = f"Execution exception in {plan.tool_name}: {exc}"
@@ -239,6 +260,8 @@ class AgentOrchestrator:
                 })
                 messages.append({"role": "assistant", "content": plan.model_dump_json()})
                 messages.append({"role": "user", "content": f"TOOL_ERROR: {last_tool_error}"})
+            finally:
+                sudo_password = None
 
             if exec_res is not None:
                 # OBSERVE
@@ -286,11 +309,15 @@ class AgentOrchestrator:
                     "cwd": str(self.tools.default_cwd),
                     "explanation": "Sends only a scoped summary of this task to the configured external Brain.",
                 })
+                if esc_ok:
+                    esc_approved = esc_ok[0] if isinstance(esc_ok, tuple) else bool(esc_ok)
+                else:
+                    esc_approved = False
                 self.audit.record("brain_escalation_prompt", {
                     "request_id": request_id,
-                    "approved": esc_ok,
+                    "approved": esc_approved,
                 })
-                if esc_ok:
+                if esc_approved:
                     self.mode = "brain_escalated"
                     self.brain_provider = "antigravity"
                     escalated = True

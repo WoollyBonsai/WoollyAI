@@ -34,6 +34,7 @@ class NotchController : public QObject {
     Q_PROPERTY(QString confirmCommand READ confirmCommand NOTIFY confirmUpdated)
     Q_PROPERTY(QString confirmCwd READ confirmCwd NOTIFY confirmUpdated)
     Q_PROPERTY(QString confirmExplanation READ confirmExplanation NOTIFY confirmUpdated)
+    Q_PROPERTY(bool confirmRequiresPassword READ confirmRequiresPassword NOTIFY confirmUpdated)
 
     // Response & error cards
     Q_PROPERTY(QString responseMarkdown READ responseMarkdown NOTIFY responseUpdated)
@@ -71,6 +72,7 @@ public:
     QString confirmCommand() const { return m_confirmCommand; }
     QString confirmCwd() const { return m_confirmCwd; }
     QString confirmExplanation() const { return m_confirmExplanation; }
+    bool confirmRequiresPassword() const { return m_confirmRequiresPassword; }
 
     QString responseMarkdown() const { return m_responseMarkdown; }
     QString errorText() const { return m_errorText; }
@@ -81,7 +83,7 @@ public slots:
     void stopListening();
     void showQuickChat();
     void submitText(const QString& text);
-    void sendConfirmDecision(bool approved);
+    void sendConfirmDecision(bool approved, const QString& password = QString());
     void collapseToIdle();
     void toggleOfflineLock();
     void openAuditLog();
@@ -127,6 +129,7 @@ private:
     QString m_confirmCommand;
     QString m_confirmCwd;
     QString m_confirmExplanation;
+    bool m_confirmRequiresPassword = false;
 
     QString m_responseMarkdown;
     QString m_errorText = QStringLiteral("Command failed");

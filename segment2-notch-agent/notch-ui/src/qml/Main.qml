@@ -6,10 +6,11 @@ import "components"
 Item {
     id: root
     property var hostWindow: null
+    property bool inlineInputActive: false
 
     function syncInputRegion() {
         if (!root.hostWindow) return
-        var isIdleHidden = (notchCtrl.state === "idle" && notchCtrl.hideWhenIdle && !idleHover.hovered)
+        var isIdleHidden = (notchCtrl.state === "idle" && notchCtrl.hideWhenIdle && !idleHover.hovered && !root.inlineInputActive)
         winAdapter.updateInputRegion(
             root.hostWindow,
             Math.round(pill.x),
@@ -29,43 +30,49 @@ Item {
         anchors.fill: parent
 
         readonly property string st: notchCtrl.state
-        readonly property bool isPeeking: (st === "idle" && !notchCtrl.hideWhenIdle && idleHover.hovered)
+        readonly property bool isPeeking: (st === "idle" && !notchCtrl.hideWhenIdle && (idleHover.hovered || quickHover.hovered || root.inlineInputActive))
         // Attached to top bezel ONLY during idle and listening; disconnects into a floating pill afterwards!
         readonly property bool bezelAttached: (st === "idle" || st === "listening")
 
         readonly property int targetWidth: {
             if (st === "idle") {
                 if (notchCtrl.hideWhenIdle && !isPeeking) return 0
-                return isPeeking ? 164 : 124
+                if (isPeeking) {
+                    return (quickHover.hovered || root.inlineInputActive) ? 286 : 210
+                }
+                return 152
             }
             if (st === "listening") return notchCtrl.partialTranscript.length > 0 ? 336 : 286
             if (st === "thinking" || st === "tool_running") return 212
-            if (st === "confirm_required") return 392
+            if (st === "confirm_required") return 408
             if (st === "responding") return 424
             if (st === "error") return 296
-            return 124
+            return 152
         }
 
         readonly property int targetHeight: {
             if (st === "idle") {
                 if (notchCtrl.hideWhenIdle && !isPeeking) return 0
-                return isPeeking ? 32 : 7
+                return isPeeking ? 42 : 9
             }
             if (st === "listening") return notchCtrl.partialTranscript.length > 0 ? 74 : 58
             if (st === "thinking" || st === "tool_running") return 56
-            if (st === "confirm_required") return 184
+            if (st === "confirm_required") return notchCtrl.confirmRequiresPassword ? 224 : 184
             if (st === "responding") return 284
             if (st === "error") return 58
-            return 7
+            return 9
         }
 
         readonly property int targetTopMargin: bezelAttached ? 0 : 14
         readonly property int targetTopRadius: bezelAttached ? 0 : 24
-        readonly property int targetBottomRadius: (st === "idle" && !isPeeking) ? 6 : 24
+        readonly property int targetBottomRadius: (st === "idle" && !isPeeking) ? 7 : 24
 
         Connections {
             target: notchCtrl
             function onStateChanged() {
+                if (notchCtrl.state !== "idle") {
+                    root.inlineInputActive = false
+                }
                 root.syncInputRegion()
                 if (notchCtrl.state === "confirm_required") {
                     winAdapter.activateConfirmFocus(root.hostWindow)
@@ -229,25 +236,105 @@ Item {
                 onHoveredChanged: root.syncInputRegion()
             }
 
-            // State 1b: Subtle Hover Peek
+            // Click anywhere on the idle/peek notch surface to start listening!
+            MouseArea {
+                anchors.fill: parent
+                enabled: notchStage.st === "idle"
+                acceptedButtons: Qt.LeftButton
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    root.inlineInputActive = false
+                    notchCtrl.toggleListening()
+                }
+            }
+
+            // State 1b: Expanded Hover Peek (click anywhere -> listen; small right button expands on hover -> Ask textbox)
             RowLayout {
-                anchors.centerIn: parent
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 10
                 visible: notchStage.isPeeking
                 spacing: 8
 
                 LogoBadge {
                     logoSource: notchCtrl.logoUrl
-                    badgeSize: 20
+                    badgeSize: 22
                 }
                 Text {
-                    text: "Woolly"
+                    text: "Listen"
                     color: "#F1F5F9"
                     font.pixelSize: 12
                     font.weight: Font.Medium
                 }
 
-                TapHandler {
-                    onTapped: notchCtrl.toggleListening()
+                Item { Layout.fillWidth: true }
+
+                // Small chat button -> expands smoothly to textbox on hover -> activates on click!
+                Rectangle {
+                    id: quickInlinePill
+                    readonly property bool expanded: quickHover.hovered || root.inlineInputActive || quickInlineField.text.length > 0
+                    property real boxW: expanded ? 152 : 28
+                    Behavior on boxW {
+                        SpringAnimation { spring: 4.5; damping: 0.42 }
+                    }
+                    Layout.preferredWidth: boxW
+                    Layout.preferredHeight: 28
+                    radius: 14
+                    clip: true
+                    color: expanded ? Qt.rgba(0, 0, 0, 0.36) : Qt.rgba(1, 1, 1, 0.14)
+                    border.width: 1
+                    border.color: root.inlineInputActive ? "#5CE1E6" : Qt.rgba(1, 1, 1, 0.28)
+
+                    HoverHandler {
+                        id: quickHover
+                    }
+
+                    // Small icon when collapsed
+                    Text {
+                        anchors.centerIn: parent
+                        visible: !quickInlinePill.expanded
+                        text: "✎"
+                        color: "#F8FAFC"
+                        font.pixelSize: 12
+                    }
+
+                    // Expanded clickable textbox
+                    TextField {
+                        id: quickInlineField
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        visible: quickInlinePill.expanded
+                        placeholderText: "Ask..."
+                        placeholderTextColor: "#94A3B8"
+                        color: "#F8FAFC"
+                        font.pixelSize: 12
+                        background: null
+                        onAccepted: {
+                            var txt = text.trim()
+                            if (txt.length > 0) {
+                                text = ""
+                                root.inlineInputActive = false
+                                notchCtrl.submitText(txt)
+                            }
+                        }
+                        Keys.onEscapePressed: {
+                            text = ""
+                            root.inlineInputActive = false
+                            focus = false
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !root.inlineInputActive
+                        cursorShape: Qt.IBeamCursor
+                        onClicked: {
+                            root.inlineInputActive = true
+                            winAdapter.activateConfirmFocus(root.hostWindow)
+                            quickInlineField.forceActiveFocus()
+                        }
+                    }
                 }
             }
 
@@ -359,8 +446,9 @@ Item {
                 kind: notchCtrl.confirmKind
                 commandText: notchCtrl.confirmCommand
                 cwdText: notchCtrl.confirmCwd
-                onDecided: function(approved) {
-                    notchCtrl.sendConfirmDecision(approved)
+                requiresPassword: notchCtrl.confirmRequiresPassword
+                onDecided: function(approved, password) {
+                    notchCtrl.sendConfirmDecision(approved, password)
                 }
             }
 

@@ -49,7 +49,8 @@
         "reason": { "type": "string" },
         "command": { "type": "string" },
         "cwd": { "type": "string" },
-        "explanation": { "type": "string" }
+        "explanation": { "type": "string" },
+        "requires_password": { "type": "boolean" }
       },
       "required": ["type", "request_id", "kind", "tier", "risk_label", "reason", "command", "cwd", "explanation"]
     },
@@ -85,7 +86,8 @@
       "properties": {
         "type": { "const": "confirm_decision" },
         "request_id": { "type": "string" },
-        "approved": { "type": "boolean" }
+        "approved": { "type": "boolean" },
+        "password": { "type": "string" }
       },
       "required": ["type", "request_id", "approved"]
     },
