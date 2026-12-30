@@ -114,8 +114,11 @@ class ToolRegistry:
     def tool_descriptions_text(self) -> str:
         lines = []
         for name, model in self.SCHEMAS.items():
-            fields = ", ".join(f"{k}:{v.annotation}" for k, v in model.model_fields.items())
-            lines.append(f"- {name}({fields})")
+            fields = ", ".join(
+                f'"{k}": <{(v.annotation.__name__ if hasattr(v.annotation, "__name__") else str(v.annotation))}>'
+                for k, v in model.model_fields.items()
+            )
+            lines.append(f"- {name}: {{{fields}}}")
         return "\n".join(lines)
 
     def validate_args(self, tool_name: str, raw_args: dict[str, Any] | str) -> BaseModel:

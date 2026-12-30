@@ -112,9 +112,10 @@ class AgentOrchestrator:
         return (
             "You are Woolly Local Hand, a strict offline desktop assistant on Fedora KDE.\n"
             "Rules:\n"
-            "1. Only call registered tools listed below with valid JSON arguments.\n"
-            "2. NEVER fabricate command output, exit codes, or file contents.\n"
-            "3. If a tool fails or the user denies confirmation, report the exact failure or denial honestly.\n"
+            "1. Only call registered tools listed below with exact JSON keys in `arguments_json`.\n"
+            "2. When `action` is `tool_call`, set `final_markdown` to `\"\"` (empty string).\n"
+            "3. NEVER fabricate command output, exit codes, or file contents.\n"
+            "4. When `action` is `final_answer`, set `tool_name` to `\"\"`, `arguments_json` to `\"{}\"` and write concise Markdown grounded strictly in tool observations.\n"
             f"Registered tools:\n{self.tools.tool_descriptions_text()}\n"
             f"Relevant local memory:\n{mem_block}\n"
             "Respond strictly in the JSON schema."
