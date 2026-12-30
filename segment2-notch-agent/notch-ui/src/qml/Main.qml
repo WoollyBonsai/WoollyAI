@@ -38,7 +38,7 @@ Item {
                 if (notchCtrl.hideWhenIdle && !isPeeking) return 0
                 return isPeeking ? 164 : 124
             }
-            if (st === "listening") return 286
+            if (st === "listening") return notchCtrl.partialTranscript.length > 0 ? 336 : 286
             if (st === "thinking" || st === "tool_running") return 212
             if (st === "confirm_required") return 392
             if (st === "responding") return 424
@@ -51,7 +51,7 @@ Item {
                 if (notchCtrl.hideWhenIdle && !isPeeking) return 0
                 return isPeeking ? 32 : 7
             }
-            if (st === "listening") return 58
+            if (st === "listening") return notchCtrl.partialTranscript.length > 0 ? 74 : 58
             if (st === "thinking" || st === "tool_running") return 56
             if (st === "confirm_required") return 184
             if (st === "responding") return 284
@@ -251,45 +251,62 @@ Item {
                 }
             }
 
-            // State 2: Listening (attached top-bezel pill, minimal copy)
-            RowLayout {
+            // State 2: Listening (attached top-bezel pill + optional live streaming partial transcript)
+            ColumnLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 14
                 anchors.rightMargin: 14
+                anchors.topMargin: 8
+                anchors.bottomMargin: 8
                 visible: notchStage.st === "listening"
-                spacing: 14
+                spacing: 4
 
-                LogoBadge {
-                    logoSource: notchCtrl.logoUrl
-                    pulsing: true
-                    badgeSize: 36
-                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 14
 
-                WaveformBars {
-                    Layout.alignment: Qt.AlignVCenter
-                    bars: notchCtrl.audioBars
-                    accent: notchCtrl.accentColor
-                }
+                    LogoBadge {
+                        logoSource: notchCtrl.logoUrl
+                        pulsing: true
+                        badgeSize: 36
+                    }
 
-                Item { Layout.fillWidth: true }
+                    WaveformBars {
+                        Layout.alignment: Qt.AlignVCenter
+                        bars: notchCtrl.audioBars
+                        accent: notchCtrl.accentColor
+                    }
 
-                Button {
-                    id: stopBtn
-                    onClicked: notchCtrl.stopListening()
-                    background: Rectangle {
-                        implicitWidth: 34
-                        implicitHeight: 34
-                        radius: 17
-                        color: stopBtn.hovered ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
-                        border.color: Qt.rgba(1, 1, 1, 0.24)
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 11
-                            height: 11
-                            radius: 2.5
-                            color: "#F8FAFC"
+                    Item { Layout.fillWidth: true }
+
+                    Button {
+                        id: stopBtn
+                        onClicked: notchCtrl.stopListening()
+                        background: Rectangle {
+                            implicitWidth: 34
+                            implicitHeight: 34
+                            radius: 17
+                            color: stopBtn.hovered ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
+                            border.color: Qt.rgba(1, 1, 1, 0.24)
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 11
+                                height: 11
+                                radius: 2.5
+                                color: "#F8FAFC"
+                            }
                         }
                     }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: notchCtrl.partialTranscript.length > 0
+                    text: notchCtrl.partialTranscript
+                    color: "#E2E8F0"
+                    font.pixelSize: 11
+                    elide: Text.ElideLeft
+                    horizontalAlignment: Text.AlignHCenter
                 }
             }
 

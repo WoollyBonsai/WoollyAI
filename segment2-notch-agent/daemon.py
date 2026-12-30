@@ -35,7 +35,12 @@ from woolly_agent.llm.llama_client import LlamaServerClient, LLMClient
 from woolly_agent.memory.audit import AuditLogger
 from woolly_agent.memory.store import TieredMemoryStore
 from woolly_agent.safety_gate import SafetyGate
-from woolly_agent.voice_io.stt import STTProvider, SileroStreamVAD, create_stt_provider
+from woolly_agent.voice_io.stt import (
+    ContinuousStreamingTranscriber,
+    STTProvider,
+    SileroStreamVAD,
+    create_stt_provider,
+)
 from woolly_agent.voice_io.tts import DisabledTTSProvider
 
 
@@ -72,6 +77,7 @@ class WoollyDaemon:
             backend=cfg.stt_backend,
             model_path=cfg.stt_model_path,
             remote_url=cfg.stt_remote_url,
+            whisper_server_url=cfg.stt_whisper_server_url,
             device=cfg.stt_device,
             compute_type=cfg.stt_compute_type,
             language=cfg.stt_language,
@@ -82,6 +88,13 @@ class WoollyDaemon:
             threshold=cfg.stt_vad_threshold,
             silence_stop_ms=cfg.stt_vad_silence_ms,
         )
+        self.streamer = ContinuousStreamingTranscriber(
+            stt=self.stt,
+            sample_rate=16000,
+            interval_ms=cfg.stt_streaming_interval_ms,
+        )
+        self._latest_bars: list[float] = [0.08] * 12
+        self._latest_rms_db: float = -96.0
         self.brain_client = A2ABrainClient(
             endpoint_url=cfg.antigravity_a2a_url,
             offline_only_lock=cfg.offline_only_lock,
@@ -144,24 +157,39 @@ class WoollyDaemon:
             return
         self.is_listening = True
         self.vad.reset()
+        assert self.loop is not None
+
+        async def _on_partial(text: str) -> None:
+            await self.broadcast({
+                "type": "audio_level",
+                "rms_dbfs": self._latest_rms_db,
+                "bars": self._latest_bars,
+                "partial_transcript": text,
+            })
+
+        self.streamer.start(self.loop, on_partial=_on_partial)
+
         await self.broadcast({
             "type": "state_changed",
             "state": "listening",
             "mode": "offline_local",
             "brain_provider": "none",
-            "status_text": "Listening...",
+            "status_text": "",
             "offline_only_lock": self.orchestrator.offline_only_lock,
         })
 
         def _on_chunk(chunk: np.ndarray) -> None:
             rms_db, bars, should_stop = self.vad.process_chunk(chunk, sample_rate=16000)
+            self._latest_rms_db = rms_db
+            self._latest_bars = bars
+            self.streamer.feed(chunk)
             if self.loop is not None:
                 asyncio.run_coroutine_threadsafe(
                     self.broadcast({
                         "type": "audio_level",
                         "rms_dbfs": rms_db,
                         "bars": bars,
-                        "partial_transcript": "",
+                        "partial_transcript": self.streamer.current_text(),
                     }),
                     self.loop,
                 )
@@ -180,11 +208,11 @@ class WoollyDaemon:
             "state": "thinking",
             "mode": "offline_local",
             "brain_provider": "none",
-            "status_text": "Transcribing audio...",
+            "status_text": "",
             "offline_only_lock": self.orchestrator.offline_only_lock,
         })
         loop = asyncio.get_running_loop()
-        transcript = await loop.run_in_executor(None, self.stt.transcribe, pcm, 16000)
+        transcript = await self.streamer.finish(loop, final_pcm=pcm)
         if not transcript:
             await self.broadcast({
                 "type": "state_changed",

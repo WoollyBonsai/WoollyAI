@@ -13,7 +13,7 @@ if str(SEG2_DIR) not in sys.path:
     sys.path.insert(0, str(SEG2_DIR))
 
 from woolly_agent.memory.store import TieredMemoryStore
-from woolly_agent.voice_io.stt import SileroStreamVAD
+from woolly_agent.voice_io.stt import ContinuousStreamingTranscriber, MockSTTProvider, SileroStreamVAD
 from woolly_agent.voice_io.tts import DisabledTTSProvider
 
 
@@ -52,3 +52,29 @@ def test_silero_stream_vad_and_disabled_tts() -> None:
     tts = DisabledTTSProvider()
     assert tts.enabled is False
     assert asyncio.run(tts.synthesize_and_play("hello")) is None
+
+
+def test_continuous_streaming_transcriber() -> None:
+    stt = MockSTTProvider(fixed_text="check disk space")
+    streamer = ContinuousStreamingTranscriber(stt=stt, sample_rate=16000, interval_ms=400)
+
+    async def _run() -> str:
+        partials: list[str] = []
+
+        async def _on_partial(txt: str) -> None:
+            partials.append(txt)
+
+        loop = asyncio.get_running_loop()
+        streamer.start(loop, on_partial=_on_partial)
+        # Feed 1.0s of audio
+        chunk = np.zeros(3200, dtype=np.int16)
+        for _ in range(5):
+            streamer.feed(chunk)
+            await asyncio.sleep(0.08)
+        final_text = await streamer.finish(loop)
+        assert len(partials) >= 1
+        return final_text
+
+    res = asyncio.run(_run())
+    assert res == "check disk space"
+

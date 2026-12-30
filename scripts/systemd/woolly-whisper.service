@@ -1,0 +1,22 @@
+[Unit]
+Description=Woolly Local AI — whisper.cpp Vulkan STT Server (AMD Radeon 780M iGPU)
+After=graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=__WOOLLY_ROOT__
+Environment=GGML_VK_VISIBLE_DEVICES=0
+ExecStart=__WOOLLY_ROOT__/models/whisper.cpp/build/bin/whisper-server \
+  -m /home/woolly/.var/app/net.mkiol.SpeechNote/cache/net.mkiol/dsnote/speech-models/multilang_whisper_large3_turbo.ggml \
+  --host 127.0.0.1 \
+  --port 8091 \
+  --inference-path /inference \
+  -l en \
+  -bs 1 \
+  -bo 1 \
+  -t 4
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

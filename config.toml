@@ -36,12 +36,15 @@ timeout_seconds = 60.0
 model_path = "models/stt/faster-whisper-large-v3-turbo"
 # Optional remote Whisper HTTP endpoint on Xeon LAN server (used only if backend = "remote_http")
 remote_url = "http://192.168.1.50:8090/transcribe"
-backend = "faster_whisper" # "faster_whisper" | "remote_http" | "mock"
-device = "cpu"             # Keep STT on CPU int8 so 8 GB VRAM stays dedicated to the LLM
+# Local whisper.cpp Vulkan server pinned to AMD Radeon 780M iGPU (keeps CPU & RTX 5060 free)
+whisper_server_url = "http://127.0.0.1:8091/inference"
+backend = "whisper_cpp_vulkan" # "whisper_cpp_vulkan" | "faster_whisper" | "remote_http" | "mock"
+device = "cpu"             # Fallback CPU device for faster-whisper when whisper-server is offline
 compute_type = "int8"
 language = "en"
-vad_silence_ms = 900
+vad_silence_ms = 2600      # Long pause break so natural cadence pauses don't cut off dictation
 vad_threshold = 0.45
+streaming_interval_ms = 1200
 
 [tts]
 provider = "disabled"      # "disabled" | "f5_tts" | "xtts_v2"

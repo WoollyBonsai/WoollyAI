@@ -22,12 +22,14 @@ class AgentConfig:
     # STT
     stt_model_path: str = "models/stt/faster-whisper-large-v3-turbo"
     stt_remote_url: str = "http://192.168.1.50:8090/transcribe"
-    stt_backend: str = "faster_whisper"
+    stt_whisper_server_url: str = "http://127.0.0.1:8091/inference"
+    stt_backend: str = "whisper_cpp_vulkan"
     stt_device: str = "cpu"
     stt_compute_type: str = "int8"
     stt_language: str = "en"
-    stt_vad_silence_ms: int = 900
+    stt_vad_silence_ms: int = 2600
     stt_vad_threshold: float = 0.45
+    stt_streaming_interval_ms: int = 1200
     # TTS
     tts_provider: str = "disabled"
     tts_model_path: str = ""
@@ -97,12 +99,14 @@ def load_config(config_path: Path | None = None) -> AgentConfig:
         llm_timeout_seconds=float(llm.get("timeout_seconds", 60.0)),
         stt_model_path=stt_path_raw,
         stt_remote_url=str(stt.get("remote_url", "http://192.168.1.50:8090/transcribe")),
-        stt_backend=str(stt.get("backend", "faster_whisper")),
+        stt_whisper_server_url=str(stt.get("whisper_server_url", "http://127.0.0.1:8091/inference")),
+        stt_backend=str(stt.get("backend", "whisper_cpp_vulkan")),
         stt_device=str(stt.get("device", "cpu")),
         stt_compute_type=str(stt.get("compute_type", "int8")),
         stt_language=str(stt.get("language", "en")),
-        stt_vad_silence_ms=int(stt.get("vad_silence_ms", 900)),
+        stt_vad_silence_ms=int(stt.get("vad_silence_ms", 2600)),
         stt_vad_threshold=float(stt.get("vad_threshold", 0.45)),
+        stt_streaming_interval_ms=int(stt.get("streaming_interval_ms", 1200)),
         tts_provider=str(tts.get("provider", "disabled")),
         tts_model_path=str(tts.get("model_path", "")),
         ws_host=str(ag.get("ws_host", "127.0.0.1")),

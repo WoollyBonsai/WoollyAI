@@ -25,7 +25,7 @@ PKGS=(
   git cmake ninja-build gcc-c++ pkgconf-pkg-config
   ffmpeg pipewire-utils portaudio
   qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt kf6-kwindowsystem-devel
-  vulkan-headers vulkan-loader-devel glslc
+  vulkan-headers vulkan-loader-devel spirv-headers-devel glslc
   polkit python3 python3-pip
 )
 
@@ -75,6 +75,15 @@ if [ "$SKIP_LLAMA" -eq 0 ]; then
   fi
   cmake -S "$LLAMA_DIR" "${CMAKE_FLAGS[@]}"
   cmake --build "$LLAMA_DIR/build" --target llama-server -j"$(nproc)"
+
+  WHISPER_DIR="$REPO_ROOT/models/whisper.cpp"
+  if [ ! -d "$WHISPER_DIR" ]; then
+    git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_DIR"
+  fi
+  if command -v glslc >/dev/null 2>&1; then
+    cmake -S "$WHISPER_DIR" -B "$WHISPER_DIR/build" -G Ninja -DGGML_VULKAN=ON -DWHISPER_BUILD_SERVER=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON
+    cmake --build "$WHISPER_DIR/build" --target whisper-server whisper-cli -j"$(nproc)"
+  fi
 else
   echo "Skipping llama.cpp build (--skip-llama)."
 fi
