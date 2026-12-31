@@ -1,0 +1,1 @@
+"""Segment 2 Assistant QLoRA training dataset builder and Kaggle 2x T4 trainer."""

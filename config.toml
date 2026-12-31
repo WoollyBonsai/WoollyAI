@@ -54,6 +54,8 @@ voice = "af_heart:0.50+af_nova:0.25+af_sky:0.25"  # Cheerful bright blend
 speed = 1.08
 lang = "en-us"
 auto_speak = true
+speak_on_startup = false
+startup_greeting = "Hi!! I am Woolly, your local, on-device personal assistant! Ehehe, how can I help you today?"
 
 [agent]
 ws_host = "127.0.0.1"

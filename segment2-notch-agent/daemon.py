@@ -37,6 +37,7 @@ from woolly_agent.config import AgentConfig, load_config
 from woolly_agent.llm.llama_client import LlamaServerClient, LLMClient
 from woolly_agent.memory.audit import AuditLogger
 from woolly_agent.memory.store import TieredMemoryStore
+from woolly_agent.memory.traces import TraceRecorder
 from woolly_agent.safety_gate import SafetyGate
 from woolly_agent.vision import CascadedDesktopPerception
 from woolly_agent.voice_io.stt import (
@@ -61,6 +62,7 @@ class WoollyDaemon:
         self.memory = TieredMemoryStore(cfg.memory_db_path)
         self.memory.index_directory(cfg.repo_root, extensions=(".md", ".toml"), max_files=25)
         self.audit = AuditLogger(cfg.audit_log_path)
+        self.trace_recorder = TraceRecorder(cfg.audit_log_path.parent / "traces.jsonl")
         self.safety_gate = SafetyGate(allowed_workspaces=cfg.allowed_workspaces)
         self.elevation = LinuxPolkitAdapter()
         self._offline_lock = cfg.offline_only_lock
@@ -142,6 +144,7 @@ class WoollyDaemon:
             on_event=self.broadcast,
             on_confirm=self.request_ui_confirm,
             on_brain_escalate=self._escalate_to_brain,
+            trace_recorder=self.trace_recorder,
         )
 
     async def _escalate_to_brain(self, prompt: str, failure_summary: str) -> str:
@@ -263,6 +266,9 @@ class WoollyDaemon:
         mtype = msg.get("type")
         if mtype == "ping":
             await self.broadcast({"type": "pong"})
+        elif mtype == "play_greeting":
+            if self.tts.enabled and self.cfg.tts_startup_greeting:
+                self._tts_task = asyncio.create_task(self.tts.synthesize_and_play(self.cfg.tts_startup_greeting))
         elif mtype == "start_listening":
             await self.start_listening()
         elif mtype == "stop_listening":
@@ -340,6 +346,8 @@ class WoollyDaemon:
         )
         uvi_srv = uvicorn.Server(uvi_cfg)
         ws_srv = await websockets.serve(self.ws_handler, self.cfg.ws_host, self.cfg.ws_port)
+        if self.tts.enabled and self.cfg.tts_speak_on_startup and self.cfg.tts_startup_greeting:
+            self._tts_task = asyncio.create_task(self.tts.synthesize_and_play(self.cfg.tts_startup_greeting))
         print(
             f"Woolly Agent Daemon listening:\n"
             f"  WebSocket UI: ws://{self.cfg.ws_host}:{self.cfg.ws_port}\n"

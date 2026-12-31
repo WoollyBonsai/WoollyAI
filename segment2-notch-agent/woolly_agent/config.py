@@ -38,6 +38,8 @@ class AgentConfig:
     tts_speed: float = 1.08
     tts_lang: str = "en-us"
     tts_auto_speak: bool = True
+    tts_speak_on_startup: bool = False
+    tts_startup_greeting: str = "Hi!! I am Woolly, your local, on-device personal assistant! Ehehe, how can I help you today?"
     # Agent
     ws_host: str = "127.0.0.1"
     ws_port: int = 8766
@@ -135,6 +137,8 @@ def load_config(config_path: Path | None = None) -> AgentConfig:
         tts_speed=float(tts.get("speed", 1.08)),
         tts_lang=str(tts.get("lang", "en-us")),
         tts_auto_speak=bool(tts.get("auto_speak", True)),
+        tts_speak_on_startup=bool(tts.get("speak_on_startup", False)),
+        tts_startup_greeting=str(tts.get("startup_greeting", "Hi!! I am Woolly, your local, on-device personal assistant! Ehehe, how can I help you today?")),
         ws_host=str(ag.get("ws_host", "127.0.0.1")),
         ws_port=int(ag.get("ws_port", 8766)),
         a2a_host=str(ag.get("a2a_host", "127.0.0.1")),

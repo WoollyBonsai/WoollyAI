@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from ..llm.llama_client import AgentActionPlan, LLMClient
 from ..memory.audit import AuditLogger
 from ..memory.store import TieredMemoryStore
+from ..memory.traces import TraceRecorder
 from ..safety_gate import SafetyTier
 from .tools import ToolRegistry
 
@@ -78,6 +79,7 @@ class AgentOrchestrator:
         on_event: EventCallback | None = None,
         on_confirm: ConfirmCallback | None = None,
         on_brain_escalate: BrainEscalationCallback | None = None,
+        trace_recorder: TraceRecorder | None = None,
     ) -> None:
         self.llm = llm
         self.tools = tools
@@ -89,6 +91,7 @@ class AgentOrchestrator:
         self.on_event = on_event
         self.on_confirm = on_confirm
         self.on_brain_escalate = on_brain_escalate
+        self.trace_recorder = trace_recorder
         self.state = AgentState.IDLE
         self.mode = "offline_local"
         self.brain_provider = "none"
@@ -337,6 +340,16 @@ class AgentOrchestrator:
                 final_md = f"Reached max loop steps ({self.max_steps}) without a final answer."
 
         await self._transition(AgentState.RESPOND, "Ready", history)
+        turn_ok = (not any_denial) and (not last_tool_error or escalated) and ("Stopped" not in final_md)
+        if self.trace_recorder is not None:
+            self.trace_recorder.record_turn(
+                request_id=request_id,
+                user_text=user_text,
+                messages=messages,
+                tools_used=tools_used,
+                final_markdown=final_md,
+                ok=turn_ok,
+            )
         if self.on_event is not None:
             await self.on_event({
                 "type": "response_done",
