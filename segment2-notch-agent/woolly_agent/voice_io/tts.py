@@ -32,6 +32,7 @@ _BULLET_RE = re.compile(r"^\s*(?:[-*+•]|\d+\.)\s+", re.MULTILINE)
 _EMPHASIS_RE = re.compile(r"(\*\*|__|\*|_|~~)")
 _UNIX_PATH_RE = re.compile(r"(?:^|\s)(?:/[\w.\-]+){3,}")
 _KAOMOJI_RE = re.compile(r"(?:<[\-_;:~^*oO0xX.]{1,6}>|\([^a-zA-Z0-9\s)]{2,6}\))")
+_SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,!?;:.]+)")
 _MULTI_NEWLINE_RE = re.compile(r"\n+")
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 
@@ -52,6 +53,7 @@ def clean_text_for_speech(markdown_text: str, max_chars: int = 750) -> str:
     text = _BULLET_RE.sub("", text)
     text = _EMPHASIS_RE.sub("", text)
     text = _UNIX_PATH_RE.sub(" the file path", text)
+    text = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", text)
 
     # Turn line breaks into natural sentence pauses if line doesn't already end with punctuation
     lines = []
@@ -239,6 +241,8 @@ class KokoroTTSProvider(TTSProvider):
             voice=voice_arg,
             speed=self.speed,
             lang=self.lang,
+            sentence_pause=0.18,
+            clause_pause=0.07,
         )
         _write_pcm16_wav(samples, int(sample_rate), out_wav)
         return out_wav

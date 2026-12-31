@@ -119,6 +119,8 @@ class AgentOrchestrator:
             "- Recall notes, repo docs, or cached knowledge -> use `rag_search` (or `memory_search`).\n"
             "- Unsure about flags or syntax of an installed Linux command -> use `inspect_cli_help` BEFORE running it.\n"
             "- Out-of-scope or time-sensitive docs when online mode is unlocked -> use `web_search` (blocked if offline_only_lock=true).\n"
+            "- See what is currently on the desktop/active app -> use `desktop_observe` (`{\"mode\":\"auto\"}`).\n"
+            "- Click/type in GUI software -> inspect via `desktop_observe` first, then `gui_action` (`click_element` with `[id]` from observe).\n"
             "- Git status / diff / log -> use `git_inspect`.\n"
             "- Linux commands (`ip addr`, `ps`, `df`, `ls`, `sudo dnf ...`) -> use `shell_exec` (omit `cwd` or use the default cwd).\n"
             "- Read/list/write workspace files -> use `fs_read` / `fs_list` / `fs_write`.\n"

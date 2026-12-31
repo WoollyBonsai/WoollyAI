@@ -48,7 +48,7 @@ def test_clean_text_for_speech_preserves_punctuation_and_strips_markdown() -> No
 def test_mock_tts_and_config_defaults() -> None:
     cfg = load_config()
     assert cfg.tts_provider == "kokoro"
-    assert cfg.tts_voice == "af_sky"
+    assert "af_sky" in cfg.tts_voice
 
     tts = create_tts_provider("mock")
     assert isinstance(tts, MockTTSProvider)

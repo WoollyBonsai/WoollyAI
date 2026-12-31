@@ -34,8 +34,8 @@ class AgentConfig:
     tts_provider: str = "kokoro"
     tts_model_path: str = "models/tts/kokoro/kokoro-v1.0.onnx"
     tts_voices_path: str = "models/tts/kokoro/voices-v1.0.npz"
-    tts_voice: str = "af_sky"
-    tts_speed: float = 1.05
+    tts_voice: str = "af_heart:0.50+af_nova:0.25+af_sky:0.25"
+    tts_speed: float = 1.08
     tts_lang: str = "en-us"
     tts_auto_speak: bool = True
     # Agent
@@ -131,8 +131,8 @@ def load_config(config_path: Path | None = None) -> AgentConfig:
         tts_provider=str(tts.get("provider", "kokoro")),
         tts_model_path=_resolve_optional_str(str(tts.get("model_path", "models/tts/kokoro/kokoro-v1.0.onnx"))),
         tts_voices_path=_resolve_optional_str(str(tts.get("voices_path", "models/tts/kokoro/voices-v1.0.npz"))),
-        tts_voice=str(tts.get("voice", "af_sky")),
-        tts_speed=float(tts.get("speed", 1.05)),
+        tts_voice=str(tts.get("voice", "af_heart:0.50+af_nova:0.25+af_sky:0.25")),
+        tts_speed=float(tts.get("speed", 1.08)),
         tts_lang=str(tts.get("lang", "en-us")),
         tts_auto_speak=bool(tts.get("auto_speak", True)),
         ws_host=str(ag.get("ws_host", "127.0.0.1")),

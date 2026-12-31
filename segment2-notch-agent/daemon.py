@@ -26,8 +26,11 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from woolly_agent.a2a.server import A2ABrainClient, create_a2a_app
+from woolly_agent.adapters.atspi_tree import AtspiWaylandTreeAdapter
 from woolly_agent.adapters.audio_input import AudioInputAdapter, create_audio_input_adapter
+from woolly_agent.adapters.gui_input import YdotoolWaylandInputAdapter
 from woolly_agent.adapters.privilege import LinuxPolkitAdapter
+from woolly_agent.adapters.screen import SpectacleWaylandAdapter
 from woolly_agent.agent.state_machine import AgentOrchestrator
 from woolly_agent.agent.tools import ToolRegistry
 from woolly_agent.config import AgentConfig, load_config
@@ -35,6 +38,7 @@ from woolly_agent.llm.llama_client import LlamaServerClient, LLMClient
 from woolly_agent.memory.audit import AuditLogger
 from woolly_agent.memory.store import TieredMemoryStore
 from woolly_agent.safety_gate import SafetyGate
+from woolly_agent.vision import CascadedDesktopPerception
 from woolly_agent.voice_io.stt import (
     ContinuousStreamingTranscriber,
     STTProvider,
@@ -60,6 +64,12 @@ class WoollyDaemon:
         self.safety_gate = SafetyGate(allowed_workspaces=cfg.allowed_workspaces)
         self.elevation = LinuxPolkitAdapter()
         self._offline_lock = cfg.offline_only_lock
+        self.perception = CascadedDesktopPerception(
+            atspi_adapter=AtspiWaylandTreeAdapter(),
+            screen_adapter=SpectacleWaylandAdapter(),
+            max_width=cfg.vision_max_width,
+        )
+        self.gui_input = YdotoolWaylandInputAdapter()
         self.tools = ToolRegistry(
             allowed_workspaces=cfg.allowed_workspaces,
             safety_gate=self.safety_gate,
@@ -68,6 +78,9 @@ class WoollyDaemon:
             max_stdout_bytes=cfg.max_stdout_bytes,
             max_stderr_bytes=cfg.max_stderr_bytes,
             offline_lock_getter=lambda: self.orchestrator.offline_only_lock,
+            perception=self.perception,
+            gui_input=self.gui_input,
+            gui_control_enabled_getter=lambda: self.cfg.gui_control_enabled,
         )
         self.llm = llm or LlamaServerClient(
             base_url=cfg.llm_base_url,

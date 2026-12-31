@@ -12,10 +12,12 @@ from typing import Any, Awaitable, Callable
 
 from pydantic import BaseModel, Field, ValidationError
 
+from ..adapters.gui_input import GUIInputAdapter, MockGUIInputAdapter
 from ..adapters.privilege import PrivilegeElevationAdapter
 from ..memory.store import TieredMemoryStore
 from ..rag import inspect_installed_cli_help, search_web_duckduckgo
 from ..safety_gate import SafetyDecision, SafetyGate, SafetyTier
+from ..vision import CascadedDesktopPerception
 
 
 class ShellExecArgs(BaseModel):
@@ -75,6 +77,21 @@ class WebSearchArgs(BaseModel):
     max_results: int = Field(default=5, ge=1, le=8)
 
 
+class DesktopObserveArgs(BaseModel):
+    mode: str = Field(default="auto", pattern="^(auto|fast_tree|ocr)$")
+    max_elements: int = Field(default=40, ge=5, le=80)
+
+
+class GuiActionArgs(BaseModel):
+    action: str = Field(..., pattern="^(click_element|click_norm|type_text|hotkey)$")
+    element_id: int | None = Field(default=None, ge=1)
+    norm_x: int | None = Field(default=None, ge=0, le=1000)
+    norm_y: int | None = Field(default=None, ge=0, le=1000)
+    text: str | None = None
+    keys: list[str] | None = None
+    button: str = Field(default="left", pattern="^(left|right|middle)$")
+
+
 @dataclass(slots=True)
 class ToolExecutionResult:
     ok: bool
@@ -108,6 +125,8 @@ class ToolRegistry:
         "inspect_cli_help": InspectCliHelpArgs,
         "rag_search": RagSearchArgs,
         "web_search": WebSearchArgs,
+        "desktop_observe": DesktopObserveArgs,
+        "gui_action": GuiActionArgs,
     }
 
     def __init__(
@@ -119,6 +138,9 @@ class ToolRegistry:
         max_stdout_bytes: int = 12288,
         max_stderr_bytes: int = 4096,
         offline_lock_getter: Callable[[], bool] | None = None,
+        perception: CascadedDesktopPerception | None = None,
+        gui_input: GUIInputAdapter | None = None,
+        gui_control_enabled_getter: Callable[[], bool] | None = None,
     ) -> None:
         self.allowed_workspaces = [p.resolve() for p in allowed_workspaces]
         self.default_cwd = self.allowed_workspaces[0]
@@ -128,6 +150,9 @@ class ToolRegistry:
         self.max_stdout_bytes = max_stdout_bytes
         self.max_stderr_bytes = max_stderr_bytes
         self.offline_lock_getter = offline_lock_getter or (lambda: True)
+        self.perception = perception
+        self.gui_input = gui_input or MockGUIInputAdapter()
+        self.gui_control_enabled_getter = gui_control_enabled_getter or (lambda: False)
 
     @property
     def tool_names(self) -> list[str]:
@@ -227,7 +252,27 @@ class ToolRegistry:
                 explanation=f"Searches the web for '{parsed_args.query[:60]}' and saves snippets to local RAG.",
             )
 
-        # fs_read, fs_list, system_monitor, memory_search, memory_save, inspect_cli_help, rag_search
+        if tool_name == "gui_action":
+            assert isinstance(parsed_args, GuiActionArgs)
+            if not self.gui_control_enabled_getter():
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_0_AUTO,
+                    command=f"gui_action {parsed_args.action}",
+                    cwd=str(self.default_cwd),
+                    reason="Disabled ([gui_control].enabled = false in config.toml)",
+                    risk_label="TIER 0 — GUI CONTROL DISABLED",
+                    explanation="Refuses GUI input while virtual keyboard/mouse automation is disabled.",
+                )
+            return SafetyDecision(
+                tier=SafetyTier.TIER_1_CONFIRM,
+                command=f"gui_action {parsed_args.action} (id={parsed_args.element_id}, text={parsed_args.text!r})",
+                cwd=str(self.default_cwd),
+                reason="Controls desktop mouse/keyboard via Wayland input adapter",
+                risk_label="TIER 1 — VIRTUAL DESKTOP INPUT",
+                explanation=f"Executes GUI action '{parsed_args.action}' on your desktop.",
+            )
+
+        # fs_read, fs_list, system_monitor, memory_search, memory_save, inspect_cli_help, rag_search, desktop_observe
         return SafetyDecision(
             tier=SafetyTier.TIER_0_AUTO,
             command=f"{tool_name}",
@@ -444,5 +489,85 @@ class ToolRegistry:
                 )
             out, trunc = truncate_bytes(json.dumps(hits, indent=2), self.max_stdout_bytes)
             return ToolExecutionResult(ok=True, exit_code=0, stdout=out, stderr="", tier=decision.tier, truncated=trunc)
+
+        if tool_name == "desktop_observe":
+            assert isinstance(parsed_args, DesktopObserveArgs)
+            if self.perception is None:
+                return ToolExecutionResult(
+                    ok=False,
+                    exit_code=1,
+                    stdout="",
+                    stderr="Desktop perception engine is not configured.",
+                    tier=decision.tier,
+                )
+            snap = await asyncio.to_thread(self.perception.observe, parsed_args.mode, parsed_args.max_elements)
+            out, trunc = truncate_bytes(snap.to_compact_prompt(parsed_args.max_elements), self.max_stdout_bytes)
+            return ToolExecutionResult(ok=True, exit_code=0, stdout=out, stderr="", tier=decision.tier, truncated=trunc)
+
+        if tool_name == "gui_action":
+            assert isinstance(parsed_args, GuiActionArgs)
+            if not self.gui_control_enabled_getter():
+                return ToolExecutionResult(
+                    ok=False,
+                    exit_code=1,
+                    stdout="",
+                    stderr="Blocked: [gui_control].enabled is false in config.toml.",
+                    tier=decision.tier,
+                )
+            if parsed_args.action == "click_element":
+                if parsed_args.element_id is None or self.perception is None or self.perception.latest_snapshot is None:
+                    return ToolExecutionResult(
+                        ok=False,
+                        exit_code=1,
+                        stdout="",
+                        stderr="No cached desktop_observe snapshot. Call desktop_observe first before click_element.",
+                        tier=decision.tier,
+                    )
+                snap = self.perception.latest_snapshot
+                el = snap.get_element(parsed_args.element_id)
+                if el is None:
+                    return ToolExecutionResult(
+                        ok=False,
+                        exit_code=1,
+                        stdout="",
+                        stderr=f"Element ID {parsed_args.element_id} not found in latest desktop_observe snapshot.",
+                        tier=decision.tier,
+                    )
+                nx, ny = el.center_norm(snap.screen_width, snap.screen_height)
+                await asyncio.to_thread(
+                    self.gui_input.click, nx, ny, snap.screen_width, snap.screen_height, parsed_args.button
+                )
+                return ToolExecutionResult(
+                    ok=True,
+                    exit_code=0,
+                    stdout=f"Clicked [{el.element_id}] '{el.label}' at norm=({nx},{ny}) on {snap.screen_width}x{snap.screen_height}",
+                    stderr="",
+                    tier=decision.tier,
+                )
+            if parsed_args.action == "click_norm":
+                if parsed_args.norm_x is None or parsed_args.norm_y is None:
+                    return ToolExecutionResult(
+                        ok=False, exit_code=1, stdout="", stderr="click_norm requires norm_x and norm_y.", tier=decision.tier
+                    )
+                sw = self.perception.latest_snapshot.screen_width if (self.perception and self.perception.latest_snapshot) else 1280
+                sh = self.perception.latest_snapshot.screen_height if (self.perception and self.perception.latest_snapshot) else 720
+                await asyncio.to_thread(self.gui_input.click, parsed_args.norm_x, parsed_args.norm_y, sw, sh, parsed_args.button)
+                return ToolExecutionResult(
+                    ok=True, exit_code=0, stdout=f"Clicked norm=({parsed_args.norm_x},{parsed_args.norm_y})", stderr="", tier=decision.tier
+                )
+            if parsed_args.action == "type_text":
+                if not parsed_args.text:
+                    return ToolExecutionResult(ok=False, exit_code=1, stdout="", stderr="type_text requires text.", tier=decision.tier)
+                await asyncio.to_thread(self.gui_input.type_text, parsed_args.text)
+                return ToolExecutionResult(
+                    ok=True, exit_code=0, stdout=f"Typed {len(parsed_args.text)} chars.", stderr="", tier=decision.tier
+                )
+            if parsed_args.action == "hotkey":
+                if not parsed_args.keys:
+                    return ToolExecutionResult(ok=False, exit_code=1, stdout="", stderr="hotkey requires keys list.", tier=decision.tier)
+                await asyncio.to_thread(self.gui_input.hotkey, parsed_args.keys)
+                return ToolExecutionResult(
+                    ok=True, exit_code=0, stdout=f"Pressed hotkey: {'+'.join(parsed_args.keys)}", stderr="", tier=decision.tier
+                )
 
         raise ValueError(f"Unhandled tool: {tool_name}")
