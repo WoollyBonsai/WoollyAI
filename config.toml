@@ -47,8 +47,13 @@ vad_threshold = 0.45
 streaming_interval_ms = 1200
 
 [tts]
-provider = "disabled"      # "disabled" | "f5_tts" | "xtts_v2"
-model_path = ""
+provider = "kokoro"        # "kokoro" | "disabled" | "mock" | future "f5_tts" | "xtts_v2"
+model_path = "models/tts/kokoro/kokoro-v1.0.onnx"
+voices_path = "models/tts/kokoro/voices-v1.0.npz"
+voice = "af_sky"           # Youthful female voice (supports blends like "af_sky:0.75+af_heart:0.25")
+speed = 1.05
+lang = "en-us"
+auto_speak = true
 
 [agent]
 ws_host = "127.0.0.1"

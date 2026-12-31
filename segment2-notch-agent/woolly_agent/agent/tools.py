@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ..adapters.privilege import PrivilegeElevationAdapter
 from ..memory.store import TieredMemoryStore
+from ..rag import inspect_installed_cli_help, search_web_duckduckgo
 from ..safety_gate import SafetyDecision, SafetyGate, SafetyTier
 
 
@@ -52,10 +53,26 @@ class MemorySearchArgs(BaseModel):
 
 
 class MemorySaveArgs(BaseModel):
-    kind: str = Field(default="note", pattern="^(note|recipe|workspace)$")
+    kind: str = Field(default="note", pattern="^(note|recipe|workspace|doc)$")
     title: str = Field(..., min_length=1)
     content: str = Field(..., min_length=1)
     tags: str = ""
+
+
+class InspectCliHelpArgs(BaseModel):
+    command: str = Field(..., min_length=1, max_length=64)
+    topic: str | None = None
+
+
+class RagSearchArgs(BaseModel):
+    query: str = Field(..., min_length=1)
+    limit: int = Field(default=5, ge=1, le=15)
+    kind: str | None = Field(default=None, pattern="^(note|recipe|workspace|doc|web_cache)$")
+
+
+class WebSearchArgs(BaseModel):
+    query: str = Field(..., min_length=1, max_length=240)
+    max_results: int = Field(default=5, ge=1, le=8)
 
 
 @dataclass(slots=True)
@@ -88,6 +105,9 @@ class ToolRegistry:
         "system_monitor": SystemMonitorArgs,
         "memory_search": MemorySearchArgs,
         "memory_save": MemorySaveArgs,
+        "inspect_cli_help": InspectCliHelpArgs,
+        "rag_search": RagSearchArgs,
+        "web_search": WebSearchArgs,
     }
 
     def __init__(
@@ -98,6 +118,7 @@ class ToolRegistry:
         memory_store: TieredMemoryStore,
         max_stdout_bytes: int = 12288,
         max_stderr_bytes: int = 4096,
+        offline_lock_getter: Callable[[], bool] | None = None,
     ) -> None:
         self.allowed_workspaces = [p.resolve() for p in allowed_workspaces]
         self.default_cwd = self.allowed_workspaces[0]
@@ -106,6 +127,7 @@ class ToolRegistry:
         self.memory_store = memory_store
         self.max_stdout_bytes = max_stdout_bytes
         self.max_stderr_bytes = max_stderr_bytes
+        self.offline_lock_getter = offline_lock_getter or (lambda: True)
 
     @property
     def tool_names(self) -> list[str]:
@@ -185,7 +207,27 @@ class ToolRegistry:
             cwd = self._safe_cwd(parsed_args.cwd)
             return self.safety_gate.evaluate(f"git {parsed_args.action}", cwd=cwd)
 
-        # fs_read, fs_list, system_monitor, memory_search, memory_save are safe local operations
+        if tool_name == "web_search":
+            assert isinstance(parsed_args, WebSearchArgs)
+            if self.offline_lock_getter():
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_0_AUTO,
+                    command=f"web_search {parsed_args.query}",
+                    cwd=str(self.default_cwd),
+                    reason="Blocked locally because offline_only_lock is enabled",
+                    risk_label="TIER 0 — OFFLINE LOCK ACTIVE",
+                    explanation="Refuses outbound web query while offline_only_lock is true.",
+                )
+            return SafetyDecision(
+                tier=SafetyTier.TIER_1_CONFIRM,
+                command=f"web_search: {parsed_args.query}",
+                cwd=str(self.default_cwd),
+                reason="Queries external web search and caches snippets locally",
+                risk_label="TIER 1 — EXTERNAL WEB SEARCH",
+                explanation=f"Searches the web for '{parsed_args.query[:60]}' and saves snippets to local RAG.",
+            )
+
+        # fs_read, fs_list, system_monitor, memory_search, memory_save, inspect_cli_help, rag_search
         return SafetyDecision(
             tier=SafetyTier.TIER_0_AUTO,
             command=f"{tool_name}",
@@ -341,5 +383,66 @@ class ToolRegistry:
             return ToolExecutionResult(
                 ok=True, exit_code=0, stdout=f"Saved {item.kind} '{item.title}' ({item.item_id})", stderr="", tier=decision.tier
             )
+
+        if tool_name == "inspect_cli_help":
+            assert isinstance(parsed_args, InspectCliHelpArgs)
+            ok, out, err = await inspect_installed_cli_help(
+                parsed_args.command,
+                topic=parsed_args.topic,
+                memory_store=self.memory_store,
+            )
+            trunc_out, trunc = truncate_bytes(out, self.max_stdout_bytes)
+            return ToolExecutionResult(
+                ok=ok,
+                exit_code=0 if ok else 1,
+                stdout=trunc_out,
+                stderr=err,
+                tier=decision.tier,
+                truncated=trunc,
+            )
+
+        if tool_name == "rag_search":
+            assert isinstance(parsed_args, RagSearchArgs)
+            items = self.memory_store.search(parsed_args.query, limit=parsed_args.limit, kind=parsed_args.kind)
+            out = json.dumps(
+                [
+                    {
+                        "id": i.item_id,
+                        "kind": i.kind,
+                        "title": i.title,
+                        "content": i.content[:600],
+                    }
+                    for i in items
+                ],
+                indent=2,
+            )
+            return ToolExecutionResult(ok=True, exit_code=0, stdout=out, stderr="", tier=decision.tier)
+
+        if tool_name == "web_search":
+            assert isinstance(parsed_args, WebSearchArgs)
+            if self.offline_lock_getter():
+                return ToolExecutionResult(
+                    ok=False,
+                    exit_code=1,
+                    stdout="",
+                    stderr="Blocked by offline_only_lock=true. Turn off offline lock in the tray or use rag_search / inspect_cli_help instead.",
+                    tier=decision.tier,
+                )
+            try:
+                hits = await search_web_duckduckgo(
+                    parsed_args.query,
+                    max_results=parsed_args.max_results,
+                    memory_store=self.memory_store,
+                )
+            except Exception as exc:
+                return ToolExecutionResult(
+                    ok=False,
+                    exit_code=1,
+                    stdout="",
+                    stderr=f"Web search failed: {exc}",
+                    tier=decision.tier,
+                )
+            out, trunc = truncate_bytes(json.dumps(hits, indent=2), self.max_stdout_bytes)
+            return ToolExecutionResult(ok=True, exit_code=0, stdout=out, stderr="", tier=decision.tier, truncated=trunc)
 
         raise ValueError(f"Unhandled tool: {tool_name}")

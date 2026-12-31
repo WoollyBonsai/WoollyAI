@@ -30,6 +30,7 @@ MMPROJ_CANDIDATES = {
     "qwen3.5-4b": ("unsloth/Qwen3.5-4B-GGUF", "mmproj-F16.gguf", "mmproj-Qwen3.5-4B-F16.gguf"),
 }
 STT_REPO = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+KOKORO_REPO = "onnx-community/Kokoro-82M-v1.0-ONNX"
 
 
 def main() -> None:
@@ -37,13 +38,16 @@ def main() -> None:
     parser.add_argument("--quant", choices=list(LLM_CANDIDATES), default="qwen3-4b")
     parser.add_argument("--skip-llm", action="store_true")
     parser.add_argument("--skip-stt", action="store_true")
+    parser.add_argument("--skip-tts", action="store_true")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
 
     llm_dir = REPO_ROOT / "models" / "llm"
     stt_dir = REPO_ROOT / "models" / "stt" / "faster-whisper-large-v3-turbo"
+    tts_dir = REPO_ROOT / "models" / "tts" / "kokoro"
     llm_dir.mkdir(parents=True, exist_ok=True)
     stt_dir.mkdir(parents=True, exist_ok=True)
+    tts_dir.mkdir(parents=True, exist_ok=True)
 
     repo_id, filename = LLM_CANDIDATES[args.quant]
     llm_target = llm_dir / filename
@@ -51,6 +55,7 @@ def main() -> None:
     if args.verify_only:
         print(f"LLM ({llm_target}): {'FOUND' if llm_target.is_file() else 'MISSING'}")
         print(f"STT ({stt_dir / 'model.bin'}): {'FOUND' if (stt_dir / 'model.bin').is_file() else 'MISSING'}")
+        print(f"TTS ({tts_dir / 'kokoro-v1.0.onnx'}): {'FOUND' if (tts_dir / 'kokoro-v1.0.onnx').is_file() else 'MISSING'}")
         return
 
     try:
@@ -82,6 +87,14 @@ def main() -> None:
             local_dir=str(stt_dir),
         )
         print(f"STT ready: {stt_dir}")
+
+    if not args.skip_tts:
+        target_onnx = tts_dir / "kokoro-v1.0.onnx"
+        if not target_onnx.is_file():
+            print(f"Downloading {KOKORO_REPO}/onnx/model.onnx -> {target_onnx} ...")
+            dl = Path(hf_hub_download(repo_id=KOKORO_REPO, filename="onnx/model.onnx", local_dir=str(tts_dir)))
+            dl.replace(target_onnx)
+        print(f"TTS ONNX ready: {target_onnx}")
 
     print("Offline provisioning complete. Update config.toml if you chose Q4_K_M or a custom fine-tuned STT path.")
 

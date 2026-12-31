@@ -1,26 +1,58 @@
-"""SQLite + FTS5 tiered memory keeping active LLM VRAM context compact."""
+"""SQLite + FTS5 + lightweight lexical vector RAG store keeping active LLM VRAM compact."""
 
 from __future__ import annotations
 
+import math
+import re
 import sqlite3
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+
+VALID_MEMORY_KINDS = ("note", "recipe", "workspace", "doc", "web_cache")
+_TOKEN_RE = re.compile(r"[a-z0-9_.\-/]{2,}")
 
 
 @dataclass(slots=True)
 class MemoryItem:
     item_id: str
-    kind: str  # "note" | "recipe" | "workspace"
+    kind: str  # "note" | "recipe" | "workspace" | "doc" | "web_cache"
     title: str
     content: str
     tags: str
     created_at: str
 
 
+def _ngrams(text: str) -> Counter[str]:
+    low = text.lower()
+    counts: Counter[str] = Counter()
+    words = _TOKEN_RE.findall(low)
+    for w in words:
+        counts[f"w:{w}"] += 2
+        if len(w) >= 4:
+            for i in range(len(w) - 2):
+                counts[f"c:{w[i:i+3]}"] += 1
+    return counts
+
+
+def _cosine_similarity(q_vec: Counter[str], doc_text: str) -> float:
+    if not q_vec:
+        return 0.0
+    d_vec = _ngrams(doc_text)
+    if not d_vec:
+        return 0.0
+    dot = sum(q_vec[k] * d_vec.get(k, 0) for k in q_vec)
+    if dot <= 0:
+        return 0.0
+    q_norm = math.sqrt(sum(v * v for v in q_vec.values()))
+    d_norm = math.sqrt(sum(v * v for v in d_vec.values()))
+    return dot / (q_norm * d_norm) if q_norm and d_norm else 0.0
+
+
 class TieredMemoryStore:
-    """Stores persistent notes, verified command recipes, and workspace context in SQLite+FTS5."""
+    """Persistent notes, verified recipes, CLI/repo docs, and cached web snippets in SQLite+FTS5."""
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
@@ -34,13 +66,39 @@ class TieredMemoryStore:
         self._conn.close()
 
     def _init_schema(self) -> None:
+        row = self._conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='memory_items'"
+        ).fetchone()
+        needs_migration = bool(row and row["sql"] and "'web_cache'" not in row["sql"])
+
         with self._conn:
+            if needs_migration:
+                self._conn.executescript(
+                    """
+                    DROP TRIGGER IF EXISTS memory_ai;
+                    DROP TRIGGER IF EXISTS memory_ad;
+                    DROP TABLE IF EXISTS memory_fts;
+                    CREATE TABLE memory_items_new (
+                        item_id TEXT PRIMARY KEY,
+                        kind TEXT NOT NULL CHECK(kind IN ('note', 'recipe', 'workspace', 'doc', 'web_cache')),
+                        title TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        tags TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL
+                    );
+                    INSERT INTO memory_items_new (item_id, kind, title, content, tags, created_at)
+                    SELECT item_id, kind, title, content, tags, created_at FROM memory_items;
+                    DROP TABLE memory_items;
+                    ALTER TABLE memory_items_new RENAME TO memory_items;
+                    """
+                )
+
             self._conn.executescript(
                 """
                 PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS memory_items (
                     item_id TEXT PRIMARY KEY,
-                    kind TEXT NOT NULL CHECK(kind IN ('note', 'recipe', 'workspace')),
+                    kind TEXT NOT NULL CHECK(kind IN ('note', 'recipe', 'workspace', 'doc', 'web_cache')),
                     title TEXT NOT NULL,
                     content TEXT NOT NULL,
                     tags TEXT NOT NULL DEFAULT '',
@@ -65,9 +123,11 @@ class TieredMemoryStore:
                 END;
                 """
             )
+            if needs_migration:
+                self._conn.execute("INSERT INTO memory_fts(memory_fts) VALUES('rebuild')")
 
     def save(self, kind: str, title: str, content: str, tags: str = "") -> MemoryItem:
-        if kind not in ("note", "recipe", "workspace"):
+        if kind not in VALID_MEMORY_KINDS:
             raise ValueError(f"Unsupported memory kind: {kind}")
         item = MemoryItem(
             item_id=f"mem_{uuid.uuid4().hex[:10]}",
@@ -85,29 +145,83 @@ class TieredMemoryStore:
         self._hot_cache.clear()
         return item
 
-    def search(self, query: str, limit: int = 5) -> list[MemoryItem]:
-        clean = " ".join(tok for tok in query.replace('"', " ").split() if len(tok) >= 2)
+    def upsert(self, kind: str, title: str, content: str, tags: str = "") -> MemoryItem:
+        """Insert or replace an entry matching `(kind, title)` so doc re-indexing stays deduplicated."""
+        if kind not in VALID_MEMORY_KINDS:
+            raise ValueError(f"Unsupported memory kind: {kind}")
+        clean_title = title.strip()
+        with self._conn:
+            self._conn.execute(
+                "DELETE FROM memory_items WHERE kind = ? AND title = ?",
+                (kind, clean_title),
+            )
+        return self.save(kind, clean_title, content, tags)
+
+    def index_directory(
+        self,
+        root_dir: Path,
+        extensions: tuple[str, ...] = (".md", ".txt", ".toml"),
+        max_file_bytes: int = 16384,
+        max_files: int = 80,
+    ) -> int:
+        """Index lightweight local documentation files into SQLite FTS5 (`kind='doc'`)."""
+        if not root_dir.is_dir():
+            return 0
+        count = 0
+        for path in sorted(root_dir.rglob("*")):
+            if count >= max_files:
+                break
+            if not path.is_file() or path.suffix.lower() not in extensions:
+                continue
+            if any(part.startswith(".") or part in ("node_modules", "build", "__pycache__", "models", "data") for part in path.parts):
+                continue
+            raw = path.read_text(encoding="utf-8", errors="ignore")[:max_file_bytes].strip()
+            if not raw:
+                continue
+            rel = str(path.relative_to(root_dir)) if path.is_relative_to(root_dir) else path.name
+            self.upsert("doc", f"repo:{rel}", raw, tags="repo_doc")
+            count += 1
+        return count
+
+    def search(self, query: str, limit: int = 5, kind: str | None = None) -> list[MemoryItem]:
+        clean = " ".join(tok for tok in query.replace('"', " ").replace("'", " ").split() if len(tok) >= 2)
         if not clean:
-            return self.recent(limit=limit)
-        cache_key = f"{clean}::{limit}"
+            return self.recent(limit=limit, kind=kind)
+        cache_key = f"{clean}::{limit}::{kind or '*'}"
         if cache_key in self._hot_cache:
             return self._hot_cache[cache_key]
 
-        # Build safe FTS5 OR query across tokens
-        fts_expr = " OR ".join(f'"{t}"*' for t in clean.split()[:8])
-        rows = self._conn.execute(
-            """
-            SELECT m.*
-            FROM memory_fts f
-            JOIN memory_items m ON m.item_id = f.item_id
-            WHERE memory_fts MATCH ?
-            ORDER BY bm25(memory_fts)
-            LIMIT ?
-            """,
-            (fts_expr, limit),
-        ).fetchall()
-        items = [
-            MemoryItem(
+        fts_expr = " OR ".join(f'"{t}"*' for t in clean.split()[:10])
+        candidate_limit = max(limit * 4, 20)
+        if kind:
+            rows = self._conn.execute(
+                """
+                SELECT m.*, bm25(memory_fts) AS bm25_score
+                FROM memory_fts f
+                JOIN memory_items m ON m.item_id = f.item_id
+                WHERE memory_fts MATCH ? AND m.kind = ?
+                ORDER BY bm25(memory_fts)
+                LIMIT ?
+                """,
+                (fts_expr, kind, candidate_limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                """
+                SELECT m.*, bm25(memory_fts) AS bm25_score
+                FROM memory_fts f
+                JOIN memory_items m ON m.item_id = f.item_id
+                WHERE memory_fts MATCH ?
+                ORDER BY bm25(memory_fts)
+                LIMIT ?
+                """,
+                (fts_expr, candidate_limit),
+            ).fetchall()
+
+        q_vec = _ngrams(clean)
+        scored: list[tuple[float, MemoryItem]] = []
+        for idx, r in enumerate(rows):
+            item = MemoryItem(
                 item_id=r["item_id"],
                 kind=r["kind"],
                 title=r["title"],
@@ -115,15 +229,27 @@ class TieredMemoryStore:
                 tags=r["tags"],
                 created_at=r["created_at"],
             )
-            for r in rows
-        ]
+            bm25_rank_bonus = 1.0 / (1.0 + idx)
+            lex_sim = _cosine_similarity(q_vec, f"{item.title} {item.tags} {item.content[:1200]}")
+            hybrid = 0.55 * bm25_rank_bonus + 0.45 * lex_sim
+            scored.append((hybrid, item))
+
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        items = [pair[1] for pair in scored[:limit]]
         self._hot_cache[cache_key] = items
         return items
 
-    def recent(self, limit: int = 5) -> list[MemoryItem]:
-        rows = self._conn.execute(
-            "SELECT * FROM memory_items ORDER BY rowid DESC LIMIT ?", (limit,)
-        ).fetchall()
+    def recent(self, limit: int = 5, kind: str | None = None) -> list[MemoryItem]:
+        if kind:
+            rows = self._conn.execute(
+                "SELECT * FROM memory_items WHERE kind = ? ORDER BY rowid DESC LIMIT ?",
+                (kind, limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM memory_items ORDER BY rowid DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
         return [
             MemoryItem(
                 item_id=r["item_id"],

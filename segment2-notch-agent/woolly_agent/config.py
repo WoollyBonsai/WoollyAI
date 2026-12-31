@@ -31,8 +31,13 @@ class AgentConfig:
     stt_vad_threshold: float = 0.45
     stt_streaming_interval_ms: int = 1200
     # TTS
-    tts_provider: str = "disabled"
-    tts_model_path: str = ""
+    tts_provider: str = "kokoro"
+    tts_model_path: str = "models/tts/kokoro/kokoro-v1.0.onnx"
+    tts_voices_path: str = "models/tts/kokoro/voices-v1.0.npz"
+    tts_voice: str = "af_sky"
+    tts_speed: float = 1.05
+    tts_lang: str = "en-us"
+    tts_auto_speak: bool = True
     # Agent
     ws_host: str = "127.0.0.1"
     ws_port: int = 8766
@@ -97,6 +102,12 @@ def load_config(config_path: Path | None = None) -> AgentConfig:
     if not stt_path_obj.is_absolute() and (repo_root / stt_path_obj).exists():
         stt_path_raw = str((repo_root / stt_path_obj).resolve())
 
+    def _resolve_optional_str(val: str) -> str:
+        if not val:
+            return ""
+        p = Path(val)
+        return str(p if p.is_absolute() else (repo_root / p).resolve())
+
     return AgentConfig(
         repo_root=repo_root,
         llm_base_url=str(llm.get("base_url", "http://127.0.0.1:8080")),
@@ -117,8 +128,13 @@ def load_config(config_path: Path | None = None) -> AgentConfig:
         stt_vad_silence_ms=int(stt.get("vad_silence_ms", 2600)),
         stt_vad_threshold=float(stt.get("vad_threshold", 0.45)),
         stt_streaming_interval_ms=int(stt.get("streaming_interval_ms", 1200)),
-        tts_provider=str(tts.get("provider", "disabled")),
-        tts_model_path=str(tts.get("model_path", "")),
+        tts_provider=str(tts.get("provider", "kokoro")),
+        tts_model_path=_resolve_optional_str(str(tts.get("model_path", "models/tts/kokoro/kokoro-v1.0.onnx"))),
+        tts_voices_path=_resolve_optional_str(str(tts.get("voices_path", "models/tts/kokoro/voices-v1.0.npz"))),
+        tts_voice=str(tts.get("voice", "af_sky")),
+        tts_speed=float(tts.get("speed", 1.05)),
+        tts_lang=str(tts.get("lang", "en-us")),
+        tts_auto_speak=bool(tts.get("auto_speak", True)),
         ws_host=str(ag.get("ws_host", "127.0.0.1")),
         ws_port=int(ag.get("ws_port", 8766)),
         a2a_host=str(ag.get("a2a_host", "127.0.0.1")),

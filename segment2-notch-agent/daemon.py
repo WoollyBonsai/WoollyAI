@@ -41,7 +41,7 @@ from woolly_agent.voice_io.stt import (
     SileroStreamVAD,
     create_stt_provider,
 )
-from woolly_agent.voice_io.tts import DisabledTTSProvider
+from woolly_agent.voice_io.tts import TTSProvider, create_tts_provider
 
 
 class WoollyDaemon:
@@ -50,13 +50,16 @@ class WoollyDaemon:
         cfg: AgentConfig,
         llm: LLMClient | None = None,
         stt: STTProvider | None = None,
+        tts: TTSProvider | None = None,
         audio_input: AudioInputAdapter | None = None,
     ) -> None:
         self.cfg = cfg
         self.memory = TieredMemoryStore(cfg.memory_db_path)
+        self.memory.index_directory(cfg.repo_root, extensions=(".md", ".toml"), max_files=25)
         self.audit = AuditLogger(cfg.audit_log_path)
         self.safety_gate = SafetyGate(allowed_workspaces=cfg.allowed_workspaces)
         self.elevation = LinuxPolkitAdapter()
+        self._offline_lock = cfg.offline_only_lock
         self.tools = ToolRegistry(
             allowed_workspaces=cfg.allowed_workspaces,
             safety_gate=self.safety_gate,
@@ -64,6 +67,7 @@ class WoollyDaemon:
             memory_store=self.memory,
             max_stdout_bytes=cfg.max_stdout_bytes,
             max_stderr_bytes=cfg.max_stderr_bytes,
+            offline_lock_getter=lambda: self.orchestrator.offline_only_lock,
         )
         self.llm = llm or LlamaServerClient(
             base_url=cfg.llm_base_url,
@@ -82,7 +86,15 @@ class WoollyDaemon:
             compute_type=cfg.stt_compute_type,
             language=cfg.stt_language,
         )
-        self.tts = DisabledTTSProvider()
+        self.tts: TTSProvider = tts or create_tts_provider(
+            provider=cfg.tts_provider,
+            model_path=cfg.tts_model_path,
+            voices_path=cfg.tts_voices_path,
+            voice=cfg.tts_voice,
+            speed=cfg.tts_speed,
+            lang=cfg.tts_lang,
+        )
+        self._tts_task: asyncio.Task | None = None
         self.audio_input = audio_input or create_audio_input_adapter()
         self.vad = SileroStreamVAD(
             threshold=cfg.stt_vad_threshold,
@@ -155,6 +167,7 @@ class WoollyDaemon:
     async def start_listening(self) -> None:
         if self.is_listening:
             return
+        await self.tts.stop()
         self.is_listening = True
         self.vad.reset()
         assert self.loop is not None
@@ -198,6 +211,13 @@ class WoollyDaemon:
 
         self.audio_input.start_stream(sample_rate=16000, on_chunk=_on_chunk)
 
+    async def _run_turn_and_speak(self, text: str, transcribed_from_voice: bool) -> None:
+        result = await self.orchestrator.run_turn(text, transcribed_from_voice=transcribed_from_voice)
+        if result.markdown and self.tts.enabled and self.cfg.tts_auto_speak:
+            if self._tts_task is not None and not self._tts_task.done():
+                await self.tts.stop()
+            self._tts_task = asyncio.create_task(self.tts.synthesize_and_play(result.markdown))
+
     async def stop_listening_and_run(self) -> None:
         if not self.is_listening:
             return
@@ -223,7 +243,7 @@ class WoollyDaemon:
                 "offline_only_lock": self.orchestrator.offline_only_lock,
             })
             return
-        self.active_turn_task = asyncio.create_task(self.orchestrator.run_turn(transcript, transcribed_from_voice=True))
+        self.active_turn_task = asyncio.create_task(self._run_turn_and_speak(transcript, transcribed_from_voice=True))
 
     async def handle_ws_message(self, raw: str) -> None:
         msg = json.loads(raw)
@@ -237,7 +257,8 @@ class WoollyDaemon:
         elif mtype == "submit_text":
             text = str(msg.get("text", "")).strip()
             if text:
-                self.active_turn_task = asyncio.create_task(self.orchestrator.run_turn(text, transcribed_from_voice=False))
+                await self.tts.stop()
+                self.active_turn_task = asyncio.create_task(self._run_turn_and_speak(text, transcribed_from_voice=False))
         elif mtype == "confirm_decision":
             req_id = str(msg.get("request_id", ""))
             approved = bool(msg.get("approved", False))
@@ -261,6 +282,7 @@ class WoollyDaemon:
                 "offline_only_lock": enabled,
             })
         elif mtype == "cancel_turn":
+            await self.tts.stop()
             for req_id, fut in list(self.pending_confirms.items()):
                 if not fut.done():
                     fut.set_result((False, None))

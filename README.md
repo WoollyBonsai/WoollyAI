@@ -22,8 +22,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for protocol schemas, dependency choices,
 python3 scripts/download_models.py
 ```
 This downloads into `models/` (gitignored):
-- **Local Hand LLM:** `models/llm/Qwen3.5-9B-UD-Q4_K_XL.gguf` (~5.8 GB, fits wholly in 8 GB RTX 5060 VRAM with 8K context and `--reasoning-budget 0`)
-- **Baseline STT:** `models/stt/faster-whisper-large-v3-turbo` (runs on CPU `int8` by default so VRAM stays free for the LLM)
+- **Local Hand LLM:** `models/llm/Qwen3-4B-Instruct-2507-UD-Q4_K_XL.gguf` (~2.37 GB, fits easily in 8 GB RTX 5060 VRAM with 8K+ context and `--reasoning off`)
+- **Baseline STT:** `models/stt/faster-whisper-large-v3-turbo` (or `whisper.cpp` on AMD Radeon 780M iGPU Vulkan)
+- **Youthful Local TTS:** `models/tts/kokoro/kokoro-v1.0.onnx` + `voices-v1.0.npz` (default `af_sky` on CPU ONNX, 0 MB GPU VRAM)
 
 To verify downloaded weights at any time:
 ```bash
@@ -116,6 +117,15 @@ python3 segment2-notch-agent/woolly_ctl.py toggle
 python3 segment2-notch-agent/woolly_ctl.py ask "check disk space and git status"
 python3 segment2-notch-agent/woolly_ctl.py offline-lock on
 ```
+
+---
+
+### Voice Feedback (Kokoro-82M TTS) & Offline/Online RAG
+- **Voice (`[tts]`):** Configured to use **Kokoro-82M** (`af_sky` by default) on CPU ONNX (`0 MB` GPU VRAM) with Markdown-to-speech cleaning and automatic stop-on-listen barge-in.
+- **Grounded Lookup Tools:**
+  - `inspect_cli_help`: Reads live `--help` / `man` output from installed system binaries and caches into local SQLite RAG.
+  - `rag_search`: Searches notes, recipes, repo docs, and cached CLI docs offline via SQLite FTS5 + lexical cosine ranking.
+  - `web_search`: Opt-in web lookup (strictly blocked whenever `offline_only_lock = true`), caching snippets into local RAG.
 
 ---
 

@@ -107,29 +107,31 @@ class AgentOrchestrator:
             })
 
     def _build_system_prompt(self, user_text: str) -> str:
-        snippets = self.memory.search(user_text, limit=3)
-        mem_block = "\n".join(f"- [{s.kind}] {s.title}: {s.content}" for s in snippets) or "(none)"
+        snippets = self.memory.search(user_text, limit=4)
+        mem_block = "\n".join(f"- [{s.kind}] {s.title}: {s.content[:280]}" for s in snippets) or "(none)"
         cwd = str(self.tools.default_cwd)
         return (
-            "You are Woolly Local Hand, a precise offline Fedora Linux desktop assistant.\n"
+            "You are Woolly Local Hand, a precise, concise offline Fedora Linux desktop assistant.\n"
             f"Default working directory (cwd): {cwd} (never invent '/home/user').\n"
             "Tool routing rules:\n"
-            "- RAM / memory / swap / disk / CPU load -> use `system_monitor` (`{}`).\n"
+            "- RAM / memory / swap / disk / CPU load -> use `system_monitor` (`{}`). Always report RAM cleanly vs disk.\n"
             "- Save a user note or reminder -> use `memory_save`.\n"
-            "- Recall saved user notes -> use `memory_search`.\n"
+            "- Recall notes, repo docs, or cached knowledge -> use `rag_search` (or `memory_search`).\n"
+            "- Unsure about flags or syntax of an installed Linux command -> use `inspect_cli_help` BEFORE running it.\n"
+            "- Out-of-scope or time-sensitive docs when online mode is unlocked -> use `web_search` (blocked if offline_only_lock=true).\n"
             "- Git status / diff / log -> use `git_inspect`.\n"
             "- Linux commands (`ip addr`, `ps`, `df`, `ls`, `sudo dnf ...`) -> use `shell_exec` (omit `cwd` or use the default cwd).\n"
             "- Read/list/write workspace files -> use `fs_read` / `fs_list` / `fs_write`.\n"
             "Formatting rules:\n"
             "1. When `action` is `tool_call`, set `final_markdown` to `\"\"`.\n"
             "2. NEVER invent output; report exact tool observations or denials honestly.\n"
-            "3. When `action` is `final_answer`, set `tool_name` to `\"\"`, `arguments_json` to `\"{}\"`.\n"
+            "3. When `action` is `final_answer`, set `tool_name` to `\"\"`, `arguments_json` to `\"{}\"` and keep prose brief and clear for spoken TTS.\n"
             "Examples:\n"
             '- User: "check RAM" -> {"action":"tool_call","tool_name":"system_monitor","arguments_json":"{}","final_markdown":""}\n'
+            '- User: "how does journalctl filter by time" -> {"action":"tool_call","tool_name":"inspect_cli_help","arguments_json":"{\\"command\\": \\"journalctl\\", \\"topic\\": \\"since\\"}","final_markdown":""}\n'
             '- User: "show ip addresses" -> {"action":"tool_call","tool_name":"shell_exec","arguments_json":"{\\"command\\": \\"ip -br addr\\"}","final_markdown":""}\n'
-            '- User: "check fedora updates with sudo" -> {"action":"tool_call","tool_name":"shell_exec","arguments_json":"{\\"command\\": \\"sudo dnf check-update\\"}","final_markdown":""}\n'
             f"Registered tools:\n{self.tools.tool_descriptions_text()}\n"
-            f"Saved notes matching query:\n{mem_block}\n"
+            f"RAG context matching query:\n{mem_block}\n"
             "Respond strictly in the JSON schema."
         )
 
