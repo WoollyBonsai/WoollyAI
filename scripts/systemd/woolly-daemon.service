@@ -1,11 +1,12 @@
 [Unit]
 Description=Woolly Local AI — Segment 2 Agent Daemon
 After=graphical-session.target pipewire.service
-Wants=woolly-llama.service
+Wants=woolly-llama.service woolly-whisper.service
 
 [Service]
 Type=simple
 WorkingDirectory=__WOOLLY_ROOT__
+Environment=YDOTOOL_SOCKET=/tmp/.ydotool_socket
 ExecStart=/usr/bin/python3 __WOOLLY_ROOT__/segment2-notch-agent/daemon.py
 Restart=on-failure
 RestartSec=3

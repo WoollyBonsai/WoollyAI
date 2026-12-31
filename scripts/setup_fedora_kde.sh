@@ -23,7 +23,7 @@ done
 echo "[1/5] Checking Fedora KDE Plasma 6 system dependencies..."
 PKGS=(
   git cmake ninja-build gcc-c++ pkgconf-pkg-config
-  ffmpeg pipewire-utils portaudio
+  ffmpeg pipewire-utils portaudio espeak-ng ydotool spectacle wl-clipboard
   qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt kf6-kwindowsystem-devel
   vulkan-headers vulkan-loader-devel spirv-headers-devel glslc
   polkit python3 python3-pip
@@ -44,10 +44,10 @@ else
 fi
 
 echo "[2/5] Checking Python dependencies..."
-if ! python3 -c "import fastapi, uvicorn, websockets, numpy, onnxruntime, faster_whisper, soundfile, pydantic, aiohttp, httpx, pytest" >/dev/null 2>&1; then
+if ! python3 -c "import fastapi, uvicorn, websockets, numpy, onnxruntime, faster_whisper, soundfile, pydantic, aiohttp, httpx, pytest, kokoro_onnx, rapidocr_onnxruntime, PIL" >/dev/null 2>&1; then
   python3 -m pip install --user --break-system-packages --upgrade \
     fastapi uvicorn websockets numpy onnxruntime faster-whisper soundfile \
-    pydantic aiohttp httpx pytest
+    pydantic aiohttp httpx pytest kokoro-onnx rapidocr-onnxruntime pillow
 else
   echo "All required Python packages are already installed."
 fi

@@ -25,7 +25,20 @@ class ScreenFrame:
 
 
 def downscale_png_with_ffmpeg(src_png: Path, dst_png: Path, max_width: int = 1280) -> tuple[int, int]:
-    """Resize screenshot cleanly using ffmpeg so VLM vision tokens stay bounded."""
+    """Resize screenshot cleanly (in-memory Pillow fast path, ffmpeg fallback)."""
+    try:
+        from PIL import Image
+
+        with Image.open(src_png) as img:
+            orig_w, orig_h = img.size
+            if orig_w > max_width:
+                new_h = max(2, int(round(orig_h * (max_width / float(orig_w)))) & ~1)
+                img = img.resize((max_width, new_h), Image.Resampling.BILINEAR)
+            img.save(dst_png, format="PNG", optimize=False, compress_level=1)
+            return int(img.width), int(img.height)
+    except Exception:
+        pass
+
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         dst_png.write_bytes(src_png.read_bytes())

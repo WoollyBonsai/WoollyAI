@@ -22,7 +22,7 @@ from woolly_agent.mcp_bridge.client import MCPServerSpec, MCPStdioClient
 from woolly_agent.mcp_bridge.server import LocalMCPServer
 from woolly_agent.memory.audit import AuditLogger
 from woolly_agent.memory.store import TieredMemoryStore
-from woolly_agent.safety_gate import SafetyGate
+from woolly_agent.safety_gate import SafetyGate, SafetyTier
 
 
 def test_local_mcp_server_enforces_safety_gate(tmp_path: Path) -> None:
@@ -124,4 +124,55 @@ def test_a2a_agent_card_and_task_lifecycle(tmp_path: Path) -> None:
         assert False, "Expected PermissionError when offline_only_lock=True"
     except PermissionError:
         pass
+    mem.close()
+
+
+def test_external_mcp_call_tool_and_offline_lock(tmp_path: Path) -> None:
+    mem = TieredMemoryStore(tmp_path / "ext_mcp.db")
+    sg = SafetyGate(allowed_workspaces=[tmp_path])
+    specs = {
+        "woolly-local-hand": MCPServerSpec(
+            name="woolly-local-hand",
+            command=sys.executable,
+            args=["-m", "woolly_agent.mcp_bridge.server"],
+            cwd=str(SEG2_DIR),
+            enabled=True,
+            requires_brain_escalation=False,
+        ),
+        "claude-code": MCPServerSpec(
+            name="claude-code",
+            command="claude",
+            args=["mcp", "serve"],
+            enabled=True,
+            requires_brain_escalation=True,
+        ),
+    }
+    offline_flag = True
+    reg = ToolRegistry(
+        allowed_workspaces=[tmp_path],
+        safety_gate=sg,
+        elevation_adapter=MockElevationAdapter(),
+        memory_store=mem,
+        offline_lock_getter=lambda: offline_flag,
+        external_mcp_servers=specs,
+    )
+    ok_args = reg.validate_args(
+        "external_mcp_call",
+        {"server_name": "woolly-local-hand", "tool_name": "system_monitor", "arguments": {}},
+    )
+    ok_dec = reg.assess_safety("external_mcp_call", ok_args)
+    assert ok_dec.tier == SafetyTier.TIER_1_CONFIRM
+    res = asyncio.run(reg.execute("external_mcp_call", ok_args, ok_dec))
+    assert res.ok is True
+    assert "ram_total_gb" in res.stdout or "disk_free_gb" in res.stdout
+
+    blocked_args = reg.validate_args(
+        "external_mcp_call",
+        {"server_name": "claude-code", "tool_name": "read", "arguments": {}},
+    )
+    blocked_dec = reg.assess_safety("external_mcp_call", blocked_args)
+    assert blocked_dec.tier == SafetyTier.TIER_0_AUTO
+    blocked_res = asyncio.run(reg.execute("external_mcp_call", blocked_args, blocked_dec))
+    assert blocked_res.ok is False
+    assert "offline_only_lock=True" in blocked_res.stderr
     mem.close()

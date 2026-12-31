@@ -73,6 +73,7 @@ int main(int argc, char* argv[]) {
     QMenu trayMenu;
     auto* actToggle = trayMenu.addAction(QStringLiteral("Toggle Notch (Listen / Collapse)"));
     auto* actChat = trayMenu.addAction(QStringLiteral("Quick Chat"));
+    auto* actGreet = trayMenu.addAction(QStringLiteral("Play Greeting"));
     auto* actLock = trayMenu.addAction(QStringLiteral("Offline-Only Lock"));
     actLock->setCheckable(true);
     actLock->setChecked(controller.offlineOnlyLock());
@@ -84,6 +85,7 @@ int main(int argc, char* argv[]) {
 
     QObject::connect(actToggle, &QAction::triggered, &controller, &NotchController::toggleListening);
     QObject::connect(actChat, &QAction::triggered, &controller, &NotchController::showQuickChat);
+    QObject::connect(actGreet, &QAction::triggered, &controller, &NotchController::playGreeting);
     QObject::connect(actLock, &QAction::triggered, &controller, &NotchController::toggleOfflineLock);
     QObject::connect(&controller, &NotchController::offlineLockTrayChanged, actLock, &QAction::setChecked);
     QObject::connect(actAudit, &QAction::triggered, &controller, &NotchController::openAuditLog);

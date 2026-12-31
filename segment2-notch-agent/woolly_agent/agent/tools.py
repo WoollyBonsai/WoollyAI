@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ..adapters.gui_input import GUIInputAdapter, MockGUIInputAdapter
 from ..adapters.privilege import PrivilegeElevationAdapter
+from ..mcp_bridge.client import MCPServerSpec, MCPStdioClient
 from ..memory.store import TieredMemoryStore
 from ..rag import inspect_installed_cli_help, search_web_duckduckgo
 from ..safety_gate import SafetyDecision, SafetyGate, SafetyTier
@@ -92,6 +93,12 @@ class GuiActionArgs(BaseModel):
     button: str = Field(default="left", pattern="^(left|right|middle)$")
 
 
+class ExternalMcpCallArgs(BaseModel):
+    server_name: str = Field(..., min_length=1, max_length=64)
+    tool_name: str = Field(..., min_length=1, max_length=128)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
 @dataclass(slots=True)
 class ToolExecutionResult:
     ok: bool
@@ -127,6 +134,7 @@ class ToolRegistry:
         "web_search": WebSearchArgs,
         "desktop_observe": DesktopObserveArgs,
         "gui_action": GuiActionArgs,
+        "external_mcp_call": ExternalMcpCallArgs,
     }
 
     def __init__(
@@ -141,6 +149,7 @@ class ToolRegistry:
         perception: CascadedDesktopPerception | None = None,
         gui_input: GUIInputAdapter | None = None,
         gui_control_enabled_getter: Callable[[], bool] | None = None,
+        external_mcp_servers: dict[str, MCPServerSpec] | None = None,
     ) -> None:
         self.allowed_workspaces = [p.resolve() for p in allowed_workspaces]
         self.default_cwd = self.allowed_workspaces[0]
@@ -153,6 +162,7 @@ class ToolRegistry:
         self.perception = perception
         self.gui_input = gui_input or MockGUIInputAdapter()
         self.gui_control_enabled_getter = gui_control_enabled_getter or (lambda: False)
+        self.external_mcp_servers = external_mcp_servers or {}
 
     @property
     def tool_names(self) -> list[str]:
@@ -270,6 +280,27 @@ class ToolRegistry:
                 reason="Controls desktop mouse/keyboard via Wayland input adapter",
                 risk_label="TIER 1 — VIRTUAL DESKTOP INPUT",
                 explanation=f"Executes GUI action '{parsed_args.action}' on your desktop.",
+            )
+
+        if tool_name == "external_mcp_call":
+            assert isinstance(parsed_args, ExternalMcpCallArgs)
+            spec = self.external_mcp_servers.get(parsed_args.server_name)
+            if spec and spec.requires_brain_escalation and self.offline_lock_getter():
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_0_AUTO,
+                    command=f"mcp:{parsed_args.server_name}.{parsed_args.tool_name}",
+                    cwd=str(self.default_cwd),
+                    reason="Blocked locally while offline_only_lock is enabled",
+                    risk_label="TIER 0 — OFFLINE LOCK ACTIVE",
+                    explanation="Refuses Brain-escalated external MCP call when offline_only_lock is true.",
+                )
+            return SafetyDecision(
+                tier=SafetyTier.TIER_1_CONFIRM,
+                command=f"mcp:{parsed_args.server_name}.{parsed_args.tool_name}",
+                cwd=str(self.default_cwd),
+                reason=f"Invokes external MCP server '{parsed_args.server_name}' tool '{parsed_args.tool_name}'",
+                risk_label="TIER 1 — EXTERNAL MCP TOOL",
+                explanation=f"Calls configured MCP tool '{parsed_args.tool_name}' on server '{parsed_args.server_name}'.",
             )
 
         # fs_read, fs_list, system_monitor, memory_search, memory_save, inspect_cli_help, rag_search, desktop_observe
@@ -569,5 +600,46 @@ class ToolRegistry:
                 return ToolExecutionResult(
                     ok=True, exit_code=0, stdout=f"Pressed hotkey: {'+'.join(parsed_args.keys)}", stderr="", tier=decision.tier
                 )
+
+        if tool_name == "external_mcp_call":
+            assert isinstance(parsed_args, ExternalMcpCallArgs)
+            spec = self.external_mcp_servers.get(parsed_args.server_name)
+            if spec is None:
+                return ToolExecutionResult(
+                    ok=False,
+                    exit_code=1,
+                    stdout="",
+                    stderr=f"Unknown MCP server '{parsed_args.server_name}'. Configured: {sorted(self.external_mcp_servers)}",
+                    tier=decision.tier,
+                )
+            if not spec.enabled:
+                return ToolExecutionResult(
+                    ok=False,
+                    exit_code=1,
+                    stdout="",
+                    stderr=f"MCP server '{spec.name}' is disabled in mcp_servers.json.",
+                    tier=decision.tier,
+                )
+            try:
+                async with MCPStdioClient(spec, offline_only_lock=self.offline_lock_getter()) as client:
+                    res = await client.call_tool(parsed_args.tool_name, parsed_args.arguments)
+            except Exception as exc:
+                return ToolExecutionResult(
+                    ok=False,
+                    exit_code=1,
+                    stdout="",
+                    stderr=f"External MCP call failed: {exc}",
+                    tier=decision.tier,
+                )
+            text = "\n".join(str(c.get("text", "")) for c in res.get("content", []) if isinstance(c, dict)) or json.dumps(res)
+            trunc_out, trunc = truncate_bytes(text, self.max_stdout_bytes)
+            return ToolExecutionResult(
+                ok=not bool(res.get("isError", False)),
+                exit_code=1 if res.get("isError") else 0,
+                stdout=trunc_out,
+                stderr="",
+                tier=decision.tier,
+                truncated=trunc,
+            )
 
         raise ValueError(f"Unhandled tool: {tool_name}")

@@ -131,6 +131,10 @@ void NotchController::toggleOfflineLock() {
     emit offlineLockTrayChanged(m_offlineOnlyLock);
 }
 
+void NotchController::playGreeting() {
+    sendJson(QJsonObject{{QStringLiteral("type"), QStringLiteral("play_greeting")}});
+}
+
 void NotchController::openAuditLog() {
     const QString path = m_repoRoot + QStringLiteral("/data/agent_memory/audit.jsonl");
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));

@@ -35,6 +35,7 @@ from woolly_agent.agent.state_machine import AgentOrchestrator
 from woolly_agent.agent.tools import ToolRegistry
 from woolly_agent.config import AgentConfig, load_config
 from woolly_agent.llm.llama_client import LlamaServerClient, LLMClient
+from woolly_agent.mcp_bridge.client import load_mcp_registry
 from woolly_agent.memory.audit import AuditLogger
 from woolly_agent.memory.store import TieredMemoryStore
 from woolly_agent.memory.traces import TraceRecorder
@@ -72,6 +73,7 @@ class WoollyDaemon:
             max_width=cfg.vision_max_width,
         )
         self.gui_input = YdotoolWaylandInputAdapter()
+        self.mcp_servers = load_mcp_registry(cfg.mcp_servers_config, repo_root=cfg.repo_root)
         self.tools = ToolRegistry(
             allowed_workspaces=cfg.allowed_workspaces,
             safety_gate=self.safety_gate,
@@ -83,6 +85,7 @@ class WoollyDaemon:
             perception=self.perception,
             gui_input=self.gui_input,
             gui_control_enabled_getter=lambda: self.cfg.gui_control_enabled,
+            external_mcp_servers=self.mcp_servers,
         )
         self.llm = llm or LlamaServerClient(
             base_url=cfg.llm_base_url,

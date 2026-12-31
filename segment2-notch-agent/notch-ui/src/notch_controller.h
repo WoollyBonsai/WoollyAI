@@ -86,6 +86,7 @@ public slots:
     void sendConfirmDecision(bool approved, const QString& password = QString());
     void collapseToIdle();
     void toggleOfflineLock();
+    void playGreeting();
     void openAuditLog();
     void openVoiceStudio();
 
