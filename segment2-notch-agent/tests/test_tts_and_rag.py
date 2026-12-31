@@ -40,6 +40,9 @@ def test_clean_text_for_speech_preserves_punctuation_and_strips_markdown() -> No
     assert "https://" not in spoken
     assert "Root partition / has 142 GB free! Ready?" in spoken
     assert "Code block shown on screen." in spoken
+    greet = clean_text_for_speech("Hi !! <;-;> I am Woolly , Your local , on Device personal assistant.")
+    assert "<;-;>" not in greet
+    assert "I am Woolly" in greet
 
 
 def test_mock_tts_and_config_defaults() -> None:

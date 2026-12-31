@@ -1,0 +1,49 @@
+# 10 Numbers, Paths, Versions & Expressive Prosody — High-variety edge tokens for Whisper & future TTS
+Version two point four point one fixed the memory leak on kernel six point twelve!
+Wait, did you bind port eight seven six six, or eight seven six seven for A2A?
+The local server sits at one two seven dot zero dot zero dot one, never on zero dot zero dot zero dot zero!
+My validation split is ten percent, keeping forty-eight clean clips held out honestly.
+Zero point three seven real-time factor means an eight-second clip finishes in three seconds!
+Wait—why would anyone hardcode secrets inside a public repo? Never do that!
+Check commit six e one nine seven b nine, and compare it against eight nine eight five b eight a.
+Hold on! Did the RTX five zero six zero really peak at seventy-four degrees Celsius?
+Target loudness is minus twenty point zero LUFS at twenty-four kilohertz mono WAV.
+Peak microphone gain should sit comfortably between minus eighteen and minus six decibels!
+Whoa, look at that VRAM number: four point four gigabytes out of eight gigabytes total.
+Wait a second, let me pause and check the exact line count before exporting!
+Can we finish fifty lines tonight, take a quick break, and record fifty more tomorrow?
+Seriously?! It compiled the entire Vulkan backend cleanly on the first try!
+Please verify three directories: master forty-eight k, whisper sixteen k, and tts twenty-four k.
+On October thirty-first, twenty twenty-six, the local daemon uptime passed seventy-two hours.
+Is this path inside slash home slash woolly slash Work slash WoollyAI, or somewhere in slash tmp?
+Three, two, one—testing quiet consonants like think, whisper, smooth, sharp, and crisp.
+Stop! Check that dangerous rm dash r f command inside a confirmation card first!
+Why did systemd report exit code one twenty-four after one hundred twenty seconds?
+Let's test rising question intonation: are you sure that flag works on Fedora forty-two?
+Compare four kilohertz bandwidth versus sixteen kilohertz wideband speech clarity.
+Oh! That explains why the PipeWire buffer underrun happened right at zero two minutes forty-five seconds.
+Ninety-nine point four percent accuracy sounds impressive, until a weird edge case breaks everything!
+Never rush past commas; give each clause half a beat so both Whisper and TTS breathe naturally.
+Numbers check: zero, eleven, twenty-seven, three hundred sixty-five, four thousand ninety-six, sixty-five thousand five hundred thirty-five.
+Spell it out clearly: alpha, bravo, charlie, delta, echo, foxtrot, golf, hotel, india.
+Listen closely—do "seat" and "sheet", "chip" and "ship", "vet" and "wet" sound distinct?
+Wait, did she say fifty-four voice tensors, or forty-five cached inside SpeechNote?
+Honestly, getting zero-VRAM text-to-speech running smoothly on CPU feels like magic!
+How fast does a tiny YOLO detector find every button on a two-K display? Under twenty milliseconds!
+Let's test trailing stops: pack, back, dock, lock, kept, swept, crisp, grasp, desktop, script.
+Read this calmly: even slow, thoughtful pauses belong naturally inside human speech.
+Ugh, GitHub downloads throttled at forty kilobytes per second, while HuggingFace flew at eight megabytes per second!
+Double-check timestamps: twelve thirty P M, sixteen forty-five, zero nine zero zero sharp.
+Wait—don't touch those three wireframe files when staging tracked source edits!
+Look how smooth that obsidian liquid glass pill looks when floating away from the bezel!
+One hundred twenty-eight gigabytes of ECC RAM on the Xeon makes huge context indexes effortless.
+Sometimes the smartest optimization isn't a bigger model—it's skipping pixels entirely with AT-SPI!
+Wait, could you say that filename again? Was it underscore or hyphen between notch and agent?
+Two-way Brain-Hand orchestration lets the small local model stay snappy while delegating heavy refactors!
+Let's test emphatic contrast: I asked for available RAM memory, NOT free SSD storage!
+Whoa—five thousand eight hundred megabytes shrunk down to two thousand three hundred seventy megabytes!
+Does your Room Check show noise floor below minus fifty decibels with zero clipping?
+Quick sanity check: HTTP two hundred OK, four zero four Not Found, four zero three Forbidden, five zero zero Internal Error.
+Remember to trim silence with two hundred fifty milliseconds of padding on both ends!
+Let's wrap up this session cleanly—accept the take, inspect the waveform, and hit next!
+Ah, nothing beats an offline setup that actually respects your privacy and keeps working without Wi-Fi.

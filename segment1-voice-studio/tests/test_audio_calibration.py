@@ -40,9 +40,9 @@ def test_calibration_good_and_clipping() -> None:
 def test_starter_packs_and_custom_import(tmp_path: Path) -> None:
     packs_dir = SEG1_DIR / "scripts_library"
     packs = list_packs(packs_dir)
-    assert len(packs) == 4
+    assert len(packs) == 10
     total_lines = sum(len(p.lines) for p in packs)
-    assert 150 <= total_lines <= 300
+    assert total_lines >= 1000
 
     imported = import_custom_pack(tmp_path, "My Custom Pack!.txt", "# comment\nLine one.\n\nLine two.\n")
     assert imported.pack_id == "My_Custom_Pack"

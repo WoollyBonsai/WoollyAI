@@ -1,0 +1,101 @@
+# 05 Woolly Assistant Commands — Natural spoken voice queries for Linux, RAG, GUI, and Antigravity
+Hey Woolly, check how much RAM and swap are free right now.
+Can you tell me how much disk space is left on root?
+Look up the exact flags for journalctl using the local manual before running anything.
+Show me the last twenty lines of the daemon log.
+Check if the local llama server is still running on port eight zero eight zero.
+Test whether the Radeon GPU is running the whisper server cleanly.
+Inspect all listening ports on localhost right now.
+Check git status in the Woolly AI repository and summarize modified files.
+What commits did we push to origin main today?
+Remember that my Xeon server on the LAN uses IP address one nine two dot one six eight dot one dot fifty.
+Save a note that Fedora KDE Wayland uses LayerShellQt for the top overlay.
+Search my saved notes for anything related to Radeon Vulkan settings.
+Check the help page for systemctl user services and show the restart syntax.
+Restart the PipeWire and WirePlumber user services cleanly.
+Find out what process is using the most CPU or memory at the moment.
+Check NVIDIA GPU VRAM usage and temperature using nvidia smi.
+Turn off offline lock for a moment so we can look up the latest Fedora pipewire bug online.
+Search the web for KDE Plasma six global shortcut D-Bus changes and save a summary.
+Turn offline lock right back on so everything stays strictly on localhost.
+Open the audit log and check the last three Tier two safety decisions.
+Why did the last shell command fail with a permission error?
+Ask Antigravity to inspect the failing test and suggest a clean fix.
+Show me the latest changes in segment two voice I O text to speech.
+List all audio input sources available on PipeWire right now.
+Check which microphone is set as the default source on this laptop.
+Read the top fifty lines of config dot toml and tell me which TTS voice is active.
+Read section five of ARCHITECTURE dot markdown and summarize the VRAM numbers.
+Hey Woolly, check the batteries and power profile on this laptop.
+List all active systemd user units with failed or degraded states.
+Run pytest on segment two and tell me how many tests passed cleanly.
+Run pytest across both voice studio and notch agent right now.
+Check the size of the models directory and break it down by subfolder.
+Check if spectacle and ydotool are available on Wayland right now.
+Open Firefox and navigate to localhost port eight seven six five.
+Click the Record button in Voice Studio when I finish reading this prompt.
+Scroll down a bit inside the active documentation window.
+Read the error message shown in my terminal window and explain what caused it.
+Look at the active browser tab and copy the repository clone URL.
+Check what Python packages are installed for ONNX Runtime and PyTorch.
+Tell me if Docker or Podman containers are currently running in the background.
+Check disk I O wait and CPU load averages over the last fifteen minutes.
+Find all markdown files inside the current workspace modified today.
+Compare the working tree diff against HEAD without changing any files.
+Stash nothing yet, just show me untracked files in git status.
+Check how much free space is left inside home and tmp directories.
+Verify whether AT-SPI accessibility events are active on this KDE desktop.
+Test Kokoro text to speech with the af_sky voice and a friendly greeting.
+Switch the text to speech speed slightly slower if that sounds clearer.
+Search local RAG docs for every mention of SafetyGate tier rules.
+Show me which processes currently hold open the microphone device.
+Check USB devices connected right now, especially audio interfaces and controllers.
+Inspect dmesg logs for any recent USB disconnect or GPU reset warnings.
+Look up ffmpeg flags for normalizing audio to minus twenty LUFS loudness.
+Check what CMake and Qt six versions are installed on this Fedora system.
+Tell me if there are any Fedora DNF updates waiting right now.
+Check the ping latency to my local router at one nine two dot one six eight dot one dot one.
+Show the active Wi-Fi link speed, frequency band, and signal strength.
+Verify the checksum of the downloaded Kokoro ONNX model weights.
+Remind me tomorrow morning to record another fifty lines in Voice Studio.
+Read back all reminders I saved about Kaggle training runs.
+Summarize everything we tested today into three short bullet points.
+Explain in two sentences why AT-SPI plus fast OCR beats feeding raw screenshots every turn.
+Check if any stale llama server or whisper server lockfiles were left behind.
+Clean up temporary preview WAV files inside the dataset temp folder only after confirming.
+Verify that the Wayland notch UI is anchored at top center without stealing focus.
+Check D-Bus for org dot woolly dot NotchAgent and ping its status method.
+Trigger the listening animation briefly to verify the microphone level bars respond.
+Cancel the active turn immediately and clear any pending confirmation prompt.
+Check the help flags for rsync so we preserve permissions and symlinks cleanly.
+Show me how tar extracts a single file from a compressed archive without unpacking everything.
+Check ss or lsof to see what is bound to port eight seven six six.
+Inspect environment variables related to Wayland display and Vulkan devices.
+Tell me the current kernel release and uptime of this machine.
+Check if KVM or libvirt virtual machines are currently running in the background.
+Ask Claude Code over MCP to review our latest safety gate parser changes.
+Pause voice playback right now while I think about the next step.
+Say that last explanation again, slightly slower and clearer please.
+Save this verified ffmpeg command as a reusable recipe in memory.
+Recall my saved recipe for building the Qt six notch binary with Ninja.
+Check if python three has httpx, websockets, and pydantic installed in user site-packages.
+Look up how to inspect a systemd service unit file using systemctl cat.
+Show all listening sockets that do not belong to loopback localhost.
+Check if Wayland clipboard has any text or URL copied right now.
+Format that messy JSON snippet cleanly and copy it back to my clipboard.
+Count how many lines I have left to record across all script packs.
+Export the Kaggle Whisper training bundle zip and verify zero corrupt WAV files exist.
+Check the validation split ratio configured inside Voice Studio settings.
+Show the average clip duration in seconds across my recorded dataset so far.
+Flag the previous take as noisy because a motorcycle passed outside the window.
+Retake this line slowly and pronounce every flag carefully for Whisper LoRA.
+Switch to the expressive stories pack so I can record varied intonation.
+Read the next line in the queue without skipping ahead.
+Save a workspace note listing the three milestones we completed this week.
+Look up the difference between MemAvailable and MemFree on Linux proc meminfo.
+Check if zram swap compression is active on this Fedora install.
+Show the top ten largest directories under home without crossing filesystem mounts.
+Verify whether hardware video decoding or Vulkan compute devices are visible to ffmpeg.
+Check if SELinux reported any recent AVC denials in the audit log.
+Compare the local Qwen four B model throughput against yesterday's baseline.
+Keep everything strictly offline until I explicitly unlock web search from the tray.

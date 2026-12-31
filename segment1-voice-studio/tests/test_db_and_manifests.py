@@ -34,7 +34,7 @@ def test_end_to_end_studio_api_and_kaggle_bundle(tmp_path: Path) -> None:
 
     with TestClient(app) as client:
         packs = client.get("/api/packs").json()["packs"]
-        assert len(packs) == 4
+        assert len(packs) == 10
         pack_id = packs[0]["pack_id"]
 
         sess = client.post("/api/session/start", json={"pack_id": pack_id}).json()
