@@ -9,6 +9,7 @@ Item {
     property string commandText: ""
     property string cwdText: ""
     property bool requiresPassword: false
+    property url logoSource: ""
 
     signal decided(bool approved, string password)
 
@@ -33,6 +34,12 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
+
+            LogoBadge {
+                logoSource: root.logoSource
+                badgeSize: 22
+                visible: String(root.logoSource).length > 0
+            }
 
             Rectangle {
                 width: 8

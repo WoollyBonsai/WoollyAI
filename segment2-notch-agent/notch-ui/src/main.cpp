@@ -43,6 +43,7 @@ int main(int argc, char* argv[]) {
 
     const QString repoRoot = findRepoRoot();
     QString logoPath = parser.value(logoOpt);
+    const bool customLogoOverride = !logoPath.isEmpty();
     if (logoPath.isEmpty()) {
         logoPath = repoRoot + QStringLiteral("/assets/logo.svg");
     }
@@ -51,7 +52,8 @@ int main(int argc, char* argv[]) {
         QUrl(parser.value(wsOpt)),
         logoPath,
         repoRoot,
-        parser.isSet(hideOpt)
+        parser.isSet(hideOpt),
+        customLogoOverride
     );
     WindowAdapter windowAdapter;
 

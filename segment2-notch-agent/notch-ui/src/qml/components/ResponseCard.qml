@@ -6,6 +6,7 @@ Item {
     id: root
     property string markdownText: ""
     property color accent: "#5CE1E6"
+    property url logoSource: ""
 
     signal submitChat(string text)
     signal closeRequested()
@@ -21,7 +22,13 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: 8
+
+            LogoBadge {
+                logoSource: root.logoSource
+                badgeSize: 24
+                visible: String(root.logoSource).length > 0
+            }
 
             Item { Layout.fillWidth: true }
 

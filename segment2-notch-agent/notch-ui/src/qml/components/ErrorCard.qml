@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Item {
     id: root
     property string errorText: "Command failed"
+    property url logoSource: ""
 
     signal closeRequested()
 
@@ -14,21 +15,10 @@ Item {
         anchors.rightMargin: 14
         spacing: 10
 
-        Rectangle {
-            width: 24
-            height: 24
-            radius: 12
-            color: "transparent"
-            border.color: "#F87171"
-            border.width: 1.8
-
-            Text {
-                anchors.centerIn: parent
-                text: "!"
-                color: "#F87171"
-                font.pixelSize: 13
-                font.bold: true
-            }
+        LogoBadge {
+            logoSource: root.logoSource
+            badgeSize: 26
+            visible: String(root.logoSource).length > 0
         }
 
         Text {

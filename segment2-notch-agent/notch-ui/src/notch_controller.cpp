@@ -12,10 +12,12 @@ NotchController::NotchController(
     const QString& logoPath,
     const QString& repoRoot,
     bool hideWhenIdle,
+    bool customLogoOverride,
     QObject* parent)
     : QObject(parent)
     , m_ws(new SimpleWsClient(this))
     , m_repoRoot(repoRoot)
+    , m_customLogoOverride(customLogoOverride)
     , m_collapseTimer(new QTimer(this))
     , m_hideWhenIdle(hideWhenIdle) {
     for (int i = 0; i < 12; ++i) {
@@ -40,6 +42,28 @@ NotchController::NotchController(
 
 bool NotchController::wsConnected() const {
     return m_ws->connected();
+}
+
+QUrl NotchController::stateLogoUrl() const {
+    if (!m_customLogoOverride && !m_repoRoot.isEmpty()) {
+        QString key = QStringLiteral("idle");
+        if (m_state == QStringLiteral("listening")) {
+            key = QStringLiteral("listening");
+        } else if (m_state == QStringLiteral("thinking") || m_state == QStringLiteral("tool_running")) {
+            key = QStringLiteral("thinking");
+        } else if (m_state == QStringLiteral("confirm_required")) {
+            key = QStringLiteral("confirm");
+        } else if (m_state == QStringLiteral("responding")) {
+            key = QStringLiteral("answering");
+        } else if (m_state == QStringLiteral("error")) {
+            key = QStringLiteral("error");
+        }
+        const QString webpPath = m_repoRoot + QStringLiteral("/assets/states/siri_") + key + QStringLiteral(".webp");
+        if (QFileInfo::exists(webpPath)) {
+            return QUrl::fromLocalFile(webpPath);
+        }
+    }
+    return m_logoUrl;
 }
 
 void NotchController::setHideWhenIdle(bool v) {

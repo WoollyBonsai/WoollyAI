@@ -257,7 +257,7 @@ Item {
                 spacing: 8
 
                 LogoBadge {
-                    logoSource: notchCtrl.logoUrl
+                    logoSource: notchCtrl.stateLogoUrl
                     badgeSize: 22
                 }
                 Text {
@@ -353,7 +353,7 @@ Item {
                     spacing: 14
 
                     LogoBadge {
-                        logoSource: notchCtrl.logoUrl
+                        logoSource: notchCtrl.stateLogoUrl
                         pulsing: true
                         badgeSize: 36
                     }
@@ -406,7 +406,7 @@ Item {
                 spacing: 14
 
                 LogoBadge {
-                    logoSource: notchCtrl.logoUrl
+                    logoSource: notchCtrl.stateLogoUrl
                     spinningRing: true
                     accent: notchCtrl.mode === "brain_escalated" ? "#C084FC" : "#5CE1E6"
                     badgeSize: 34
@@ -447,6 +447,7 @@ Item {
                 commandText: notchCtrl.confirmCommand
                 cwdText: notchCtrl.confirmCwd
                 requiresPassword: notchCtrl.confirmRequiresPassword
+                logoSource: notchCtrl.stateLogoUrl
                 onDecided: function(approved, password) {
                     notchCtrl.sendConfirmDecision(approved, password)
                 }
@@ -459,6 +460,7 @@ Item {
                 visible: notchStage.st === "responding"
                 markdownText: notchCtrl.responseMarkdown
                 accent: notchCtrl.accentColor
+                logoSource: notchCtrl.stateLogoUrl
                 onSubmitChat: function(txt) { notchCtrl.submitText(txt) }
                 onCloseRequested: notchCtrl.collapseToIdle()
             }
@@ -469,6 +471,7 @@ Item {
                 anchors.fill: parent
                 visible: notchStage.st === "error"
                 errorText: notchCtrl.errorText
+                logoSource: notchCtrl.stateLogoUrl
                 onCloseRequested: notchCtrl.collapseToIdle()
             }
 

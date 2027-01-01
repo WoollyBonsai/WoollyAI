@@ -8,6 +8,11 @@ Item {
     property color accent: "#5CE1E6"
     property int badgeSize: 34
 
+    readonly property bool isAnimated: {
+        var s = String(root.logoSource).toLowerCase()
+        return s.endsWith(".webp") || s.endsWith(".gif")
+    }
+
     width: badgeSize
     height: badgeSize
 
@@ -52,11 +57,23 @@ Item {
         }
     }
 
+    AnimatedImage {
+        anchors.centerIn: parent
+        width: root.badgeSize - 4
+        height: root.badgeSize - 4
+        visible: root.isAnimated
+        playing: visible
+        source: root.isAnimated ? root.logoSource : ""
+        fillMode: Image.PreserveAspectFit
+        smooth: true
+    }
+
     Image {
         anchors.centerIn: parent
         width: root.badgeSize - 6
         height: root.badgeSize - 6
-        source: root.logoSource
+        visible: !root.isAnimated
+        source: !root.isAnimated ? root.logoSource : ""
         fillMode: Image.PreserveAspectFit
         smooth: true
     }

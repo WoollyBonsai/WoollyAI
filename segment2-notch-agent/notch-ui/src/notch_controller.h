@@ -17,6 +17,7 @@ class NotchController : public QObject {
     Q_PROPERTY(bool wsConnected READ wsConnected NOTIFY wsConnectedChanged)
     Q_PROPERTY(bool hideWhenIdle READ hideWhenIdle WRITE setHideWhenIdle NOTIFY settingsChanged)
     Q_PROPERTY(QUrl logoUrl READ logoUrl NOTIFY settingsChanged)
+    Q_PROPERTY(QUrl stateLogoUrl READ stateLogoUrl NOTIFY stateChanged)
     Q_PROPERTY(QString accentColor READ accentColor CONSTANT)
     Q_PROPERTY(QString backgroundColor READ backgroundColor CONSTANT)
 
@@ -46,6 +47,7 @@ public:
         const QString& logoPath,
         const QString& repoRoot,
         bool hideWhenIdle = false,
+        bool customLogoOverride = false,
         QObject* parent = nullptr);
 
     QString state() const { return m_state; }
@@ -57,6 +59,7 @@ public:
     bool hideWhenIdle() const { return m_hideWhenIdle; }
     void setHideWhenIdle(bool v);
     QUrl logoUrl() const { return m_logoUrl; }
+    QUrl stateLogoUrl() const;
     QString accentColor() const { return QStringLiteral("#5CE1E6"); }
     QString backgroundColor() const { return QStringLiteral("#0D0F14"); }
 
@@ -109,6 +112,7 @@ private:
     SimpleWsClient* m_ws;
     QUrl m_logoUrl;
     QString m_repoRoot;
+    bool m_customLogoOverride = false;
     QTimer* m_collapseTimer;
 
     QString m_state = QStringLiteral("idle");
