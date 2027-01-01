@@ -1,4 +1,4 @@
-"""Cascaded Layer 0 (AT-SPI) + Layer 1 (RapidOCR ONNX + frame-diff cache) perception engine."""
+"""Cascaded Layer 0 (AT-SPI) + Layer 1 (RapidOCR ONNX + zero-copy dhash cache) perception engine."""
 
 from __future__ import annotations
 
@@ -9,7 +9,21 @@ from typing import Any
 import numpy as np
 
 from ..adapters.atspi_tree import AccessibilityTreeAdapter, DesktopSnapshot, UIElement
-from ..adapters.screen import ScreenCaptureAdapter
+from ..adapters.screen import ScreenCaptureAdapter, ScreenFrame
+
+
+def compute_frame_dhash_from_rgb(rgb: np.ndarray) -> str:
+    """Compute a 64-bit difference hash straight from an in-memory RGB array (<1 ms)."""
+    try:
+        from PIL import Image
+
+        img = Image.fromarray(rgb).convert("L").resize((9, 8))
+        arr = np.asarray(img, dtype=np.int16)
+        diff = arr[:, 1:] > arr[:, :-1]
+        bits = "".join("1" if b else "0" for b in diff.flatten())
+        return f"{int(bits, 2):016x}"
+    except Exception:
+        return f"shape:{rgb.shape}"
 
 
 def compute_frame_dhash(png_bytes: bytes) -> str:
@@ -39,15 +53,28 @@ class FastScreenParser:
             self._ocr = RapidOCR()
         return self._ocr
 
+    def parse_frame(self, frame: ScreenFrame, max_elements: int = 50, start_id: int = 1) -> list[UIElement]:
+        if frame.rgb_array is not None:
+            arr = frame.rgb_array
+        else:
+            try:
+                from PIL import Image
+
+                arr = np.asarray(Image.open(io.BytesIO(frame.ensure_png_bytes())).convert("RGB"))
+            except Exception:
+                return []
+        return self._run_ocr_array(arr, max_elements=max_elements, start_id=start_id)
+
     def parse_png(self, png_bytes: bytes, max_elements: int = 50, start_id: int = 1) -> list[UIElement]:
         try:
             from PIL import Image
 
-            img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
-            arr = np.asarray(img)
+            arr = np.asarray(Image.open(io.BytesIO(png_bytes)).convert("RGB"))
         except Exception:
             return []
+        return self._run_ocr_array(arr, max_elements=max_elements, start_id=start_id)
 
+    def _run_ocr_array(self, arr: np.ndarray, max_elements: int = 50, start_id: int = 1) -> list[UIElement]:
         try:
             ocr = self._ensure_ocr()
             result, _elapse = ocr(arr)
@@ -60,7 +87,6 @@ class FastScreenParser:
         elements: list[UIElement] = []
         next_id = start_id
         for entry in result:
-            # RapidOCR returns [box_4pts, text, confidence]
             if not entry or len(entry) < 3:
                 continue
             box, text, conf = entry[0], str(entry[1]).strip(), float(entry[2])
@@ -88,7 +114,7 @@ class FastScreenParser:
 
 
 class CascadedDesktopPerception:
-    """Runs Layer 0 AT-SPI first (<50ms, 0 VRAM), falling back to bounded Layer 1 RapidOCR."""
+    """Runs Layer 0 AT-SPI first (<50ms, 0 VRAM), falling back to fast KWin-DBus + RapidOCR."""
 
     def __init__(
         self,
@@ -105,19 +131,16 @@ class CascadedDesktopPerception:
         self.max_width = max_width
         self._last_dhash: str | None = None
         self._last_ocr_elements: list[UIElement] = []
-        self._last_size: tuple[int, int] = (1280, 720)
         self.latest_snapshot: DesktopSnapshot | None = None
 
     def observe(self, mode: str = "auto", max_elements: int = 50) -> DesktopSnapshot:
         t0 = time.monotonic()
         snap = self.atspi.read_tree(max_elements=max_elements)
 
-        # If Layer 0 returned enough interactive elements and OCR wasn't explicitly forced, skip pixels completely!
         if mode == "fast_tree" or (mode == "auto" and len(snap.elements) >= self.min_atspi_elements):
             self.latest_snapshot = snap
             return snap
 
-        # Otherwise capture a bounded frame for Layer 1 RapidOCR (with frame-diff cache)
         try:
             frame = self.screen.capture_screen(max_width=self.max_width)
         except Exception:
@@ -126,23 +149,27 @@ class CascadedDesktopPerception:
 
         snap.screen_width = frame.width
         snap.screen_height = frame.height
-        self._last_size = (frame.width, frame.height)
-        dhash = compute_frame_dhash(frame.png_bytes)
+        snap.physical_width = frame.source_width or frame.width
+        snap.physical_height = frame.source_height or frame.height
+
+        if frame.rgb_array is not None:
+            dhash = compute_frame_dhash_from_rgb(frame.rgb_array)
+        else:
+            dhash = compute_frame_dhash(frame.ensure_png_bytes())
 
         if dhash == self._last_dhash and self._last_ocr_elements:
             snap.cache_hit = True
             ocr_items = list(self._last_ocr_elements)
         else:
             start_id = len(snap.elements) + 1
-            ocr_items = self.parser.parse_png(
-                frame.png_bytes,
+            ocr_items = self.parser.parse_frame(
+                frame,
                 max_elements=max(1, max_elements - len(snap.elements)),
                 start_id=start_id,
             )
             self._last_dhash = dhash
             self._last_ocr_elements = list(ocr_items)
 
-        # Renumber cleanly in case cached OCR items follow fresh AT-SPI elements
         combined = list(snap.elements)
         for item in ocr_items:
             combined.append(

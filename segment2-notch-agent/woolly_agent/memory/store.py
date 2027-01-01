@@ -25,6 +25,18 @@ class MemoryItem:
     created_at: str
 
 
+@dataclass(slots=True)
+class TodoItem:
+    todo_id: str
+    title: str
+    notes: str
+    priority: str  # "low" | "normal" | "high"
+    due: str
+    done: bool
+    created_at: str
+    updated_at: str
+
+
 def _ngrams(text: str) -> Counter[str]:
     low = text.lower()
     counts: Counter[str] = Counter()
@@ -121,6 +133,16 @@ class TieredMemoryStore:
                     INSERT INTO memory_fts(memory_fts, rowid, item_id, kind, title, content, tags)
                     VALUES ('delete', old.rowid, old.item_id, old.kind, old.title, old.content, old.tags);
                 END;
+                CREATE TABLE IF NOT EXISTS todo_items (
+                    todo_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    notes TEXT NOT NULL DEFAULT '',
+                    priority TEXT NOT NULL DEFAULT 'normal' CHECK(priority IN ('low', 'normal', 'high')),
+                    due TEXT NOT NULL DEFAULT '',
+                    done INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             if needs_migration:
@@ -261,3 +283,91 @@ class TieredMemoryStore:
             )
             for r in rows
         ]
+
+    # --- Structured Personal To-Do & Task List ---
+
+    def add_todo(
+        self,
+        title: str,
+        notes: str = "",
+        priority: str = "normal",
+        due: str = "",
+    ) -> TodoItem:
+        prio = priority if priority in ("low", "normal", "high") else "normal"
+        now = datetime.now(timezone.utc).isoformat()
+        item = TodoItem(
+            todo_id=f"todo_{uuid.uuid4().hex[:8]}",
+            title=title.strip(),
+            notes=notes.strip(),
+            priority=prio,
+            due=due.strip(),
+            done=False,
+            created_at=now,
+            updated_at=now,
+        )
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO todo_items (todo_id, title, notes, priority, due, done, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+                """,
+                (item.todo_id, item.title, item.notes, item.priority, item.due, item.created_at, item.updated_at),
+            )
+        return item
+
+    def list_todos(self, include_done: bool = False, limit: int = 30) -> list[TodoItem]:
+        if include_done:
+            rows = self._conn.execute(
+                "SELECT * FROM todo_items ORDER BY done ASC, rowid DESC LIMIT ?", (limit,)
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM todo_items WHERE done = 0 ORDER BY rowid DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [
+            TodoItem(
+                todo_id=r["todo_id"],
+                title=r["title"],
+                notes=r["notes"],
+                priority=r["priority"],
+                due=r["due"],
+                done=bool(r["done"]),
+                created_at=r["created_at"],
+                updated_at=r["updated_at"],
+            )
+            for r in rows
+        ]
+
+    def complete_todo(self, todo_id_or_query: str) -> TodoItem | None:
+        key = todo_id_or_query.strip()
+        row = self._conn.execute(
+            "SELECT * FROM todo_items WHERE todo_id = ? LIMIT 1", (key,)
+        ).fetchone()
+        if row is None and key:
+            row = self._conn.execute(
+                "SELECT * FROM todo_items WHERE done = 0 AND LOWER(title) LIKE ? ORDER BY rowid DESC LIMIT 1",
+                (f"%{key.lower()}%",),
+            ).fetchone()
+        if row is None:
+            return None
+        now = datetime.now(timezone.utc).isoformat()
+        with self._conn:
+            self._conn.execute(
+                "UPDATE todo_items SET done = 1, updated_at = ? WHERE todo_id = ?",
+                (now, row["todo_id"]),
+            )
+        return TodoItem(
+            todo_id=row["todo_id"],
+            title=row["title"],
+            notes=row["notes"],
+            priority=row["priority"],
+            due=row["due"],
+            done=True,
+            created_at=row["created_at"],
+            updated_at=now,
+        )
+
+    def delete_todo(self, todo_id: str) -> bool:
+        with self._conn:
+            cur = self._conn.execute("DELETE FROM todo_items WHERE todo_id = ?", (todo_id.strip(),))
+            return cur.rowcount > 0

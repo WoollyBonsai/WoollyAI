@@ -38,6 +38,8 @@ class DesktopSnapshot:
     active_window: str = ""
     screen_width: int = 1280
     screen_height: int = 720
+    physical_width: int = 1280
+    physical_height: int = 720
     elements: list[UIElement] = field(default_factory=list)
     clipboard_preview: str = ""
     elapsed_ms: float = 0.0
@@ -55,7 +57,7 @@ class DesktopSnapshot:
             f"Desktop ({self.layer_used}, {self.elapsed_ms:.0f}ms"
             f"{', cached' if self.cache_hit else ''}): "
             f"app='{self.active_app or 'unknown'}', window='{self.active_window or 'unknown'}', "
-            f"frame={self.screen_width}x{self.screen_height}"
+            f"frame={self.screen_width}x{self.screen_height}, screen={self.physical_width}x{self.physical_height}"
         )
         lines = [header]
         if self.clipboard_preview:

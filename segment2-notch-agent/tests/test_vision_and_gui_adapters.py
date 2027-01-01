@@ -28,7 +28,9 @@ from woolly_agent.vision import CascadedDesktopPerception
 def test_screen_and_gui_adapters_with_vram_budget() -> None:
     cfg = load_config()
     assert cfg.vision_enabled is False
-    assert cfg.gui_control_enabled is False
+    assert cfg.vision_backend == "kwin_dbus"
+    assert cfg.gui_control_enabled is True
+    assert cfg.gui_control_require_confirm is True
     assert cfg.vision_max_width == 1280
     assert cfg.vram_budget_gb <= 6.0
 

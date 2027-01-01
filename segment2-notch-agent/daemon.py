@@ -25,18 +25,20 @@ ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from woolly_agent.a2a.brain_router import BrainRouter
 from woolly_agent.a2a.server import A2ABrainClient, create_a2a_app
 from woolly_agent.adapters.atspi_tree import AtspiWaylandTreeAdapter
 from woolly_agent.adapters.audio_input import AudioInputAdapter, create_audio_input_adapter
 from woolly_agent.adapters.gui_input import YdotoolWaylandInputAdapter
 from woolly_agent.adapters.privilege import LinuxPolkitAdapter
-from woolly_agent.adapters.screen import SpectacleWaylandAdapter
+from woolly_agent.adapters.screen import SpectacleWaylandAdapter, create_screen_adapter
 from woolly_agent.agent.state_machine import AgentOrchestrator
 from woolly_agent.agent.tools import ToolRegistry
 from woolly_agent.config import AgentConfig, load_config
 from woolly_agent.llm.llama_client import LlamaServerClient, LLMClient
 from woolly_agent.mcp_bridge.client import load_mcp_registry
 from woolly_agent.memory.audit import AuditLogger
+from woolly_agent.memory.profiler import write_and_index_profile
 from woolly_agent.memory.store import TieredMemoryStore
 from woolly_agent.memory.traces import TraceRecorder
 from woolly_agent.safety_gate import SafetyGate
@@ -62,6 +64,7 @@ class WoollyDaemon:
         self.cfg = cfg
         self.memory = TieredMemoryStore(cfg.memory_db_path)
         self.memory.index_directory(cfg.repo_root, extensions=(".md", ".toml"), max_files=25)
+        write_and_index_profile(cfg.repo_root, self.memory)
         self.audit = AuditLogger(cfg.audit_log_path)
         self.trace_recorder = TraceRecorder(cfg.audit_log_path.parent / "traces.jsonl")
         self.safety_gate = SafetyGate(allowed_workspaces=cfg.allowed_workspaces)
@@ -69,11 +72,19 @@ class WoollyDaemon:
         self._offline_lock = cfg.offline_only_lock
         self.perception = CascadedDesktopPerception(
             atspi_adapter=AtspiWaylandTreeAdapter(),
-            screen_adapter=SpectacleWaylandAdapter(),
+            screen_adapter=create_screen_adapter(cfg.vision_backend),
             max_width=cfg.vision_max_width,
         )
         self.gui_input = YdotoolWaylandInputAdapter()
         self.mcp_servers = load_mcp_registry(cfg.mcp_servers_config, repo_root=cfg.repo_root)
+        self.brain_router = BrainRouter(
+            workspace=cfg.repo_root,
+            a2a_endpoint_url=cfg.antigravity_a2a_url,
+            claude_command=cfg.claude_code_command,
+            offline_lock_getter=lambda: self.orchestrator.offline_only_lock,
+            agy_mode=cfg.agy_mode,
+        )
+        self.brain_client = self.brain_router.a2a_client
         self.tools = ToolRegistry(
             allowed_workspaces=cfg.allowed_workspaces,
             safety_gate=self.safety_gate,
@@ -86,6 +97,7 @@ class WoollyDaemon:
             gui_input=self.gui_input,
             gui_control_enabled_getter=lambda: self.cfg.gui_control_enabled,
             external_mcp_servers=self.mcp_servers,
+            brain_router=self.brain_router,
         )
         self.llm = llm or LlamaServerClient(
             base_url=cfg.llm_base_url,
@@ -125,10 +137,6 @@ class WoollyDaemon:
         )
         self._latest_bars: list[float] = [0.08] * 12
         self._latest_rms_db: float = -96.0
-        self.brain_client = A2ABrainClient(
-            endpoint_url=cfg.antigravity_a2a_url,
-            offline_only_lock=cfg.offline_only_lock,
-        )
 
         self.ws_clients: set[ServerConnection] = set()
         self.pending_confirms: dict[str, asyncio.Future[tuple[bool, str | None]]] = {}
@@ -151,8 +159,8 @@ class WoollyDaemon:
         )
 
     async def _escalate_to_brain(self, prompt: str, failure_summary: str) -> str:
-        self.brain_client.offline_only_lock = self.orchestrator.offline_only_lock
-        return await self.brain_client.escalate_task(prompt, failure_summary)
+        used_prov, reply = await self.brain_router.ask(prompt, context=failure_summary, provider="auto")
+        return f"[{used_prov}]\n{reply}"
 
     async def broadcast(self, payload: dict[str, Any]) -> None:
         if not self.ws_clients:

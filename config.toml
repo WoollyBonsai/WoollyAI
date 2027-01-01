@@ -78,6 +78,7 @@ mcp_servers_config = "segment2-notch-agent/mcp_servers.json"
 # Only used when offline_only_lock = false AND user explicitly confirms in Notch UI
 consecutive_failures_trigger = 2
 antigravity_a2a_url = "http://127.0.0.1:8790"
+agy_mode = "plan"          # "plan" | "accept-edits" | "auto"
 claude_code_command = "claude"
 claude_code_args = ["mcp", "serve"]
 
@@ -90,15 +91,15 @@ background_color = "#0D0F14"
 auto_collapse_seconds = 35
 
 [vision]
-# Future on-demand screen reading via unified 4B VLM (Qwen3-VL-4B-Instruct + mmproj <= 5.5 GB VRAM)
+# Future on-demand VLM visual fallback (Qwen3-VL-4B + mmproj <= 5.5 GB VRAM); Layer 0+1 already active at 0 VRAM
 enabled = false
-backend = "spectacle_wayland" # "spectacle_wayland" | "mock"
+backend = "kwin_dbus"         # "kwin_dbus" (~48ms RAM capture) | "spectacle_wayland" | "mock"
 max_width = 1280              # Bounded resolution prevents context bloat & hallucination
 max_images_in_context = 2
 vram_budget_gb = 5.5
 
 [gui_control]
-# Virtual mouse/keyboard automation (disabled until explicitly opted in; strictly SafetyGate-governed)
-enabled = false
+# Live Wayland virtual mouse/keyboard automation (strictly SafetyGate Tier 1 confirmed!)
+enabled = true
 backend = "ydotool"           # "ydotool" | "mock"
 require_confirm_for_input = true

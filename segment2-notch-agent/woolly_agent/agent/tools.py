@@ -6,11 +6,15 @@ import asyncio
 import json
 import os
 import shutil
+from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from pydantic import BaseModel, Field, ValidationError
+
+if TYPE_CHECKING:
+    from ..a2a.brain_router import BrainRouter
 
 from ..adapters.gui_input import GUIInputAdapter, MockGUIInputAdapter
 from ..adapters.privilege import PrivilegeElevationAdapter
@@ -99,6 +103,27 @@ class ExternalMcpCallArgs(BaseModel):
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
+class TodoManageArgs(BaseModel):
+    action: str = Field(..., pattern="^(add|list|complete|delete)$")
+    title: str = ""
+    notes: str = ""
+    priority: str = Field(default="normal", pattern="^(low|normal|high)$")
+    due: str = ""
+    todo_id: str = ""
+    include_done: bool = False
+
+
+class ClipboardManageArgs(BaseModel):
+    action: str = Field(..., pattern="^(read|write)$")
+    text: str = ""
+
+
+class AskBrainArgs(BaseModel):
+    task: str = Field(..., min_length=1, max_length=2000)
+    provider: str = Field(default="auto", pattern="^(auto|agy_cli|claude_code|a2a)$")
+    context: str = ""
+
+
 @dataclass(slots=True)
 class ToolExecutionResult:
     ok: bool
@@ -135,6 +160,9 @@ class ToolRegistry:
         "desktop_observe": DesktopObserveArgs,
         "gui_action": GuiActionArgs,
         "external_mcp_call": ExternalMcpCallArgs,
+        "todo_manage": TodoManageArgs,
+        "clipboard_manage": ClipboardManageArgs,
+        "ask_brain": AskBrainArgs,
     }
 
     def __init__(
@@ -150,6 +178,7 @@ class ToolRegistry:
         gui_input: GUIInputAdapter | None = None,
         gui_control_enabled_getter: Callable[[], bool] | None = None,
         external_mcp_servers: dict[str, MCPServerSpec] | None = None,
+        brain_router: BrainRouter | None = None,
     ) -> None:
         self.allowed_workspaces = [p.resolve() for p in allowed_workspaces]
         self.default_cwd = self.allowed_workspaces[0]
@@ -163,6 +192,7 @@ class ToolRegistry:
         self.gui_input = gui_input or MockGUIInputAdapter()
         self.gui_control_enabled_getter = gui_control_enabled_getter or (lambda: False)
         self.external_mcp_servers = external_mcp_servers or {}
+        self.brain_router = brain_router
 
     @property
     def tool_names(self) -> list[str]:
@@ -303,7 +333,39 @@ class ToolRegistry:
                 explanation=f"Calls configured MCP tool '{parsed_args.tool_name}' on server '{parsed_args.server_name}'.",
             )
 
-        # fs_read, fs_list, system_monitor, memory_search, memory_save, inspect_cli_help, rag_search, desktop_observe
+        if tool_name == "clipboard_manage":
+            assert isinstance(parsed_args, ClipboardManageArgs)
+            if parsed_args.action == "write":
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_1_CONFIRM,
+                    command="wl-copy (write clipboard)",
+                    cwd=str(self.default_cwd),
+                    reason="Overwrites system clipboard contents",
+                    risk_label="TIER 1 — CLIPBOARD WRITE",
+                    explanation="Copies assistant output into your Wayland clipboard.",
+                )
+
+        if tool_name == "ask_brain":
+            assert isinstance(parsed_args, AskBrainArgs)
+            if self.offline_lock_getter():
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_0_AUTO,
+                    command=f"ask_brain ({parsed_args.provider})",
+                    cwd=str(self.default_cwd),
+                    reason="Blocked locally because offline_only_lock is enabled",
+                    risk_label="TIER 0 — OFFLINE LOCK ACTIVE",
+                    explanation="Refuses external Antigravity/Claude Code Brain call while offline_only_lock is true.",
+                )
+            return SafetyDecision(
+                tier=SafetyTier.TIER_1_CONFIRM,
+                command=f"ask_brain ({parsed_args.provider}): {parsed_args.task[:80]}",
+                cwd=str(self.default_cwd),
+                reason="Delegates task summary to external Brain (Antigravity / Claude Code)",
+                risk_label="TIER 1 — BRAIN ESCALATION",
+                explanation=f"Sends task '{parsed_args.task[:60]}' to {parsed_args.provider}.",
+            )
+
+        # fs_read, fs_list, system_monitor, memory_search, memory_save, inspect_cli_help, rag_search, desktop_observe, todo_manage, clipboard read
         return SafetyDecision(
             tier=SafetyTier.TIER_0_AUTO,
             command=f"{tool_name}",
@@ -435,8 +497,25 @@ class ToolRegistry:
         if tool_name == "system_monitor":
             disk = shutil.disk_usage(self.default_cwd)
             mem_stats = self._read_linux_ram_swap()
+            bat_pct: int | None = None
+            bat_status: str | None = None
+            for bat_dir in sorted(Path("/sys/class/power_supply").glob("BAT*")):
+                cap_f = bat_dir / "capacity"
+                st_f = bat_dir / "status"
+                if cap_f.is_file():
+                    try:
+                        bat_pct = int(cap_f.read_text(encoding="utf-8").strip())
+                    except ValueError:
+                        pass
+                if st_f.is_file():
+                    bat_status = st_f.read_text(encoding="utf-8").strip()
+                break
+            now_local = datetime.now().astimezone()
             info: dict[str, Any] = {
                 "cwd": str(self.default_cwd),
+                "local_datetime": now_local.strftime("%Y-%m-%d %H:%M:%S %Z"),
+                "battery_percent": bat_pct,
+                "battery_status": bat_status,
                 **mem_stats,
                 "disk_total_gb": round(disk.total / (1024**3), 2),
                 "disk_free_gb": round(disk.free / (1024**3), 2),
@@ -565,13 +644,15 @@ class ToolRegistry:
                         tier=decision.tier,
                     )
                 nx, ny = el.center_norm(snap.screen_width, snap.screen_height)
+                px_w = snap.physical_width or snap.screen_width
+                px_h = snap.physical_height or snap.screen_height
                 await asyncio.to_thread(
-                    self.gui_input.click, nx, ny, snap.screen_width, snap.screen_height, parsed_args.button
+                    self.gui_input.click, nx, ny, px_w, px_h, parsed_args.button
                 )
                 return ToolExecutionResult(
                     ok=True,
                     exit_code=0,
-                    stdout=f"Clicked [{el.element_id}] '{el.label}' at norm=({nx},{ny}) on {snap.screen_width}x{snap.screen_height}",
+                    stdout=f"Clicked [{el.element_id}] '{el.label}' at norm=({nx},{ny}) on screen={px_w}x{px_h}",
                     stderr="",
                     tier=decision.tier,
                 )
@@ -580,8 +661,11 @@ class ToolRegistry:
                     return ToolExecutionResult(
                         ok=False, exit_code=1, stdout="", stderr="click_norm requires norm_x and norm_y.", tier=decision.tier
                     )
-                sw = self.perception.latest_snapshot.screen_width if (self.perception and self.perception.latest_snapshot) else 1280
-                sh = self.perception.latest_snapshot.screen_height if (self.perception and self.perception.latest_snapshot) else 720
+                if self.perception and self.perception.latest_snapshot:
+                    sw = self.perception.latest_snapshot.physical_width or self.perception.latest_snapshot.screen_width
+                    sh = self.perception.latest_snapshot.physical_height or self.perception.latest_snapshot.screen_height
+                else:
+                    sw, sh = 1280, 720
                 await asyncio.to_thread(self.gui_input.click, parsed_args.norm_x, parsed_args.norm_y, sw, sh, parsed_args.button)
                 return ToolExecutionResult(
                     ok=True, exit_code=0, stdout=f"Clicked norm=({parsed_args.norm_x},{parsed_args.norm_y})", stderr="", tier=decision.tier
@@ -641,5 +725,86 @@ class ToolRegistry:
                 tier=decision.tier,
                 truncated=trunc,
             )
+
+        if tool_name == "todo_manage":
+            assert isinstance(parsed_args, TodoManageArgs)
+            act = parsed_args.action
+            if act == "add":
+                if not parsed_args.title.strip():
+                    return ToolExecutionResult(ok=False, exit_code=1, stdout="", stderr="title is required to add a todo.", tier=decision.tier)
+                td = self.memory_store.add_todo(parsed_args.title, parsed_args.notes, parsed_args.priority, parsed_args.due)
+                return ToolExecutionResult(
+                    ok=True,
+                    exit_code=0,
+                    stdout=json.dumps({"added": {"id": td.todo_id, "title": td.title, "priority": td.priority, "due": td.due}}),
+                    stderr="",
+                    tier=decision.tier,
+                )
+            if act == "list":
+                items = self.memory_store.list_todos(include_done=parsed_args.include_done)
+                payload = [
+                    {"id": t.todo_id, "title": t.title, "priority": t.priority, "due": t.due, "done": t.done, "notes": t.notes}
+                    for t in items
+                ]
+                return ToolExecutionResult(ok=True, exit_code=0, stdout=json.dumps(payload, indent=2), stderr="", tier=decision.tier)
+            if act == "complete":
+                key = parsed_args.todo_id or parsed_args.title
+                if not key.strip():
+                    return ToolExecutionResult(ok=False, exit_code=1, stdout="", stderr="todo_id or title required to complete.", tier=decision.tier)
+                td = self.memory_store.complete_todo(key)
+                if td is None:
+                    return ToolExecutionResult(ok=False, exit_code=1, stdout="", stderr=f"No matching open todo for '{key}'.", tier=decision.tier)
+                return ToolExecutionResult(ok=True, exit_code=0, stdout=f"Completed todo '{td.title}' ({td.todo_id}).", stderr="", tier=decision.tier)
+            if act == "delete":
+                if not parsed_args.todo_id.strip():
+                    return ToolExecutionResult(ok=False, exit_code=1, stdout="", stderr="todo_id is required to delete.", tier=decision.tier)
+                ok_del = self.memory_store.delete_todo(parsed_args.todo_id)
+                return ToolExecutionResult(
+                    ok=ok_del,
+                    exit_code=0 if ok_del else 1,
+                    stdout=f"Deleted {parsed_args.todo_id}" if ok_del else "",
+                    stderr="" if ok_del else f"Todo '{parsed_args.todo_id}' not found.",
+                    tier=decision.tier,
+                )
+
+        if tool_name == "clipboard_manage":
+            assert isinstance(parsed_args, ClipboardManageArgs)
+            if parsed_args.action == "read":
+                wl_paste = shutil.which("wl-paste")
+                if not wl_paste:
+                    return ToolExecutionResult(ok=False, exit_code=1, stdout="", stderr="wl-paste not found.", tier=decision.tier)
+                proc = await asyncio.create_subprocess_exec(wl_paste, "-n", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                out_b, err_b = await proc.communicate()
+                txt, trunc = truncate_bytes((out_b or b"").decode("utf-8", errors="replace"), self.max_stdout_bytes)
+                return ToolExecutionResult(ok=(proc.returncode == 0), exit_code=int(proc.returncode or 0), stdout=txt, stderr=(err_b or b"").decode("utf-8", errors="replace"), tier=decision.tier, truncated=trunc)
+            wl_copy = shutil.which("wl-copy")
+            if not wl_copy:
+                return ToolExecutionResult(ok=False, exit_code=1, stdout="", stderr="wl-copy not found.", tier=decision.tier)
+            proc = await asyncio.create_subprocess_exec(wl_copy, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            _, err_b = await proc.communicate(input=parsed_args.text.encode("utf-8"))
+            return ToolExecutionResult(ok=(proc.returncode == 0), exit_code=int(proc.returncode or 0), stdout=f"Copied {len(parsed_args.text)} chars to clipboard.", stderr=(err_b or b"").decode("utf-8", errors="replace"), tier=decision.tier)
+
+        if tool_name == "ask_brain":
+            assert isinstance(parsed_args, AskBrainArgs)
+            if self.offline_lock_getter():
+                return ToolExecutionResult(
+                    ok=False,
+                    exit_code=1,
+                    stdout="",
+                    stderr="Blocked: offline_only_lock=true. Unlock offline mode in tray before escalating to Antigravity or Claude Code.",
+                    tier=decision.tier,
+                )
+            if self.brain_router is None:
+                return ToolExecutionResult(ok=False, exit_code=1, stdout="", stderr="BrainRouter is not configured.", tier=decision.tier)
+            try:
+                used_prov, reply = await self.brain_router.ask(
+                    parsed_args.task,
+                    context=parsed_args.context,
+                    provider=parsed_args.provider,
+                )
+                out, trunc = truncate_bytes(f"[{used_prov}]\n{reply}", self.max_stdout_bytes)
+                return ToolExecutionResult(ok=True, exit_code=0, stdout=out, stderr="", tier=decision.tier, truncated=trunc)
+            except Exception as exc:
+                return ToolExecutionResult(ok=False, exit_code=1, stdout="", stderr=f"Brain escalation failed: {exc}", tier=decision.tier)
 
         raise ValueError(f"Unhandled tool: {tool_name}")

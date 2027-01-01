@@ -2,10 +2,17 @@
   "mcpServers": {
     "woolly-local-hand": {
       "command": "python3",
-      "args": ["-m", "woolly_agent.mcp_bridge.server"],
+      "args": ["woolly_agent/mcp_bridge/server.py"],
       "cwd": "segment2-notch-agent",
       "enabled": true,
-      "description": "Built-in Woolly Local Hand MCP tools (strictly gated by SafetyGate)"
+      "description": "Built-in Woolly Local Hand MCP tools (SafetyGate + desktop_observe + gui_action + todos + RAG)"
+    },
+    "antigravity-acp": {
+      "command": "agy",
+      "args": ["acp"],
+      "enabled": false,
+      "requires_brain_escalation": true,
+      "description": "Opt-in Antigravity CLI Agent Client Protocol server (disabled while offline_only_lock = true)"
     },
     "claude-code": {
       "command": "claude",

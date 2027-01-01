@@ -56,16 +56,18 @@ class AgentConfig:
     # Brain escalation
     consecutive_failures_trigger: int = 2
     antigravity_a2a_url: str = "http://127.0.0.1:8790"
+    agy_mode: str = "plan"
     claude_code_command: str = "claude"
     claude_code_args: list[str] = field(default_factory=lambda: ["mcp", "serve"])
     # Future Vision & Active GUI Control (5-6 GB VRAM budget)
     vision_enabled: bool = False
-    vision_backend: str = "spectacle_wayland"
+    vision_backend: str = "kwin_dbus"
     vision_max_width: int = 1280
     vision_max_images_in_context: int = 2
     vram_budget_gb: float = 5.5
-    gui_control_enabled: bool = False
+    gui_control_enabled: bool = True
     gui_control_backend: str = "ydotool"
+    gui_control_require_confirm: bool = True
 
 
 def find_repo_root(start: Path | None = None) -> Path:
@@ -153,13 +155,15 @@ def load_config(config_path: Path | None = None) -> AgentConfig:
         mcp_servers_config=_resolve(str(ag.get("mcp_servers_config", "segment2-notch-agent/mcp_servers.json"))),
         consecutive_failures_trigger=int(br.get("consecutive_failures_trigger", 2)),
         antigravity_a2a_url=str(br.get("antigravity_a2a_url", "http://127.0.0.1:8790")),
+        agy_mode=str(br.get("agy_mode", "plan")),
         claude_code_command=str(br.get("claude_code_command", "claude")),
         claude_code_args=[str(x) for x in br.get("claude_code_args", ["mcp", "serve"])],
         vision_enabled=bool(vis.get("enabled", False)),
-        vision_backend=str(vis.get("backend", "spectacle_wayland")),
+        vision_backend=str(vis.get("backend", "kwin_dbus")),
         vision_max_width=int(vis.get("max_width", 1280)),
         vision_max_images_in_context=int(vis.get("max_images_in_context", 2)),
         vram_budget_gb=float(vis.get("vram_budget_gb", 5.5)),
-        gui_control_enabled=bool(gui.get("enabled", False)),
+        gui_control_enabled=bool(gui.get("enabled", True)),
         gui_control_backend=str(gui.get("backend", "ydotool")),
+        gui_control_require_confirm=bool(gui.get("require_confirm_for_input", True)),
     )

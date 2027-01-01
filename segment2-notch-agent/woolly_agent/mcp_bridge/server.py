@@ -8,12 +8,31 @@ import sys
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from ..adapters.privilege import LinuxPolkitAdapter
-from ..agent.tools import ToolRegistry
-from ..config import load_config
-from ..memory.audit import AuditLogger
-from ..memory.store import TieredMemoryStore
-from ..safety_gate import SafetyGate, SafetyTier
+if __package__ in (None, ""):
+    _SEG2_ROOT = Path(__file__).resolve().parents[2]
+    if str(_SEG2_ROOT) not in sys.path:
+        sys.path.insert(0, str(_SEG2_ROOT))
+    from woolly_agent.adapters.atspi_tree import AtspiWaylandTreeAdapter
+    from woolly_agent.adapters.gui_input import YdotoolWaylandInputAdapter
+    from woolly_agent.adapters.privilege import LinuxPolkitAdapter
+    from woolly_agent.adapters.screen import create_screen_adapter
+    from woolly_agent.agent.tools import ToolRegistry
+    from woolly_agent.config import load_config
+    from woolly_agent.memory.audit import AuditLogger
+    from woolly_agent.memory.store import TieredMemoryStore
+    from woolly_agent.safety_gate import SafetyGate, SafetyTier
+    from woolly_agent.vision import CascadedDesktopPerception
+else:
+    from ..adapters.atspi_tree import AtspiWaylandTreeAdapter
+    from ..adapters.gui_input import YdotoolWaylandInputAdapter
+    from ..adapters.privilege import LinuxPolkitAdapter
+    from ..adapters.screen import create_screen_adapter
+    from ..agent.tools import ToolRegistry
+    from ..config import load_config
+    from ..memory.audit import AuditLogger
+    from ..memory.store import TieredMemoryStore
+    from ..safety_gate import SafetyGate, SafetyTier
+    from ..vision import CascadedDesktopPerception
 
 
 MCPApprovalHook = Callable[[str, dict[str, Any], int, str], Awaitable[bool]]
@@ -166,6 +185,11 @@ def main() -> None:
     sg = SafetyGate(allowed_workspaces=cfg.allowed_workspaces)
     mem = TieredMemoryStore(cfg.memory_db_path)
     audit = AuditLogger(cfg.audit_log_path)
+    perception = CascadedDesktopPerception(
+        atspi_adapter=AtspiWaylandTreeAdapter(),
+        screen_adapter=create_screen_adapter(cfg.vision_backend),
+        max_width=cfg.vision_max_width,
+    )
     tools = ToolRegistry(
         allowed_workspaces=cfg.allowed_workspaces,
         safety_gate=sg,
@@ -173,6 +197,10 @@ def main() -> None:
         memory_store=mem,
         max_stdout_bytes=cfg.max_stdout_bytes,
         max_stderr_bytes=cfg.max_stderr_bytes,
+        offline_lock_getter=lambda: cfg.offline_only_lock,
+        perception=perception,
+        gui_input=YdotoolWaylandInputAdapter(),
+        gui_control_enabled_getter=lambda: cfg.gui_control_enabled,
     )
     server = LocalMCPServer(tools=tools, audit=audit)
     asyncio.run(server.serve_stdio())
