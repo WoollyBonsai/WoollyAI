@@ -1,9 +1,7 @@
 """Build and validate ChatML SFT dataset (`train.jsonl` / `val.jsonl`) + Kaggle zip for Qwen3-4B Hand LoRA.
 
-Combines curated canonical examples (RAM vs Disk disambiguation, `inspect_cli_help`,
-RAG & personal system profile knowledge, smart permanent memory vs to-do list management,
-KWin/AT-SPI/RapidOCR GUI click grounding, two-way `agy_cli`/Claude Brain delegation,
-Safety Gate honesty, and concise voice prosody) with verified live `traces.jsonl`.
+Combines rich curated examples + dynamically generated trajectories grounded in the user's
+real system profile (`system_profile.json` + `user_profile.md`) + verified live `traces.jsonl`.
 """
 
 from __future__ import annotations
@@ -28,7 +26,7 @@ CORE_SYSTEM_PROMPT = (
     "- Time/date/battery/RAM/swap/disk/CPU -> `system_monitor` (`{}`).\n"
     "- Permanent personal preferences/facts/IPs/recipes -> `memory_save`.\n"
     "- Tasks/reminders/checklists -> `todo_manage` (`add`/`list`/`complete`/`delete`).\n"
-    "- Recall profile, notes, repo docs, recipes -> `rag_search`.\n"
+    "- Recall personal profile, notes, repo docs, recipes -> `rag_search`.\n"
     "- Unknown flags -> `inspect_cli_help` first.\n"
     "- Screen inspection -> `desktop_observe` -> `gui_action`.\n"
     "- Heavy multi-file tasks -> `ask_brain` (`agy_cli`/`claude_code`).\n"
@@ -55,322 +53,313 @@ def _ans(text: str) -> str:
     ).model_dump_json()
 
 
+def _ex(eid: str, turns: list[tuple[str, str]]) -> dict[str, Any]:
+    msgs = [{"role": "system", "content": CORE_SYSTEM_PROMPT}]
+    for role, content in turns:
+        msgs.append({"role": role, "content": content})
+    return {"id": eid, "messages": msgs}
+
+
 def profile_grounded_examples(profile: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Generate grounded personal/system SFT trajectories from live `system_profile.json`."""
+    """Generate ~18 real trajectories anchored on the user's exact machine, paths, apps & workstyle."""
     if not profile:
         return []
     user = profile.get("username", "woolly")
     os_name = profile.get("os", "Fedora Linux")
-    gpu = profile.get("nvidia_gpu", "NVIDIA RTX 5060")
-    ram = profile.get("ram_total_gb", 32.0)
+    cpu = profile.get("cpu", "AMD Ryzen 7 250")
+    threads = profile.get("cpu_threads", 16)
+    gpu = profile.get("nvidia_gpu", "NVIDIA RTX 5060 Laptop GPU, 8151 MiB")
+    ram = profile.get("ram_total_gb", 30.6)
+    disk_free = profile.get("disk_free_gb", 149.8)
+    disk_total = profile.get("disk_total_gb", 374.6)
     locs = profile.get("known_locations", {})
     repo_p = locs.get("repo_root", "/home/woolly/Work/WoollyAI")
-    projects = ", ".join(profile.get("work_projects", [])[:6]) or "WoollyAI"
+    android_p = locs.get("android_sdk", "/home/woolly/Development/android-sdk")
+    speech_p = locs.get("speechnote_models", "")
+    projects = ", ".join(profile.get("work_projects", [])[:8]) or "WoollyAI"
+    bins_sample = ", ".join(sorted(profile.get("installed_bins", {}))[:12])
+    apps_sample = ", ".join(profile.get("installed_apps", [])[:8]) or "Firefox, Chrome, VS Code, Konsole"
+    units = ", ".join(profile.get("systemd_units", [])) or "woolly-daemon.service"
+    models = ", ".join(profile.get("models_present", [])) or "llm/Qwen3-4B-Instruct-2507-UD-Q4_K_XL.gguf"
 
     return [
-        {
-            "id": "profile_hardware_specs_01",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "What hardware and OS am I running right now?"},
-                {"role": "assistant", "content": _tc("rag_search", {"query": "profile hardware os gpu ram", "limit": 3, "kind": "workspace"})},
-                {
-                    "role": "user",
-                    "content": f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"kind": "workspace", "title": "profile:hardware_os", "content": "User {user} on {os_name}, {ram} GB RAM, GPU: {gpu}."}}]',
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans(f"You're running {os_name} on your laptop with {ram} GB of RAM and {gpu}."),
-                },
-            ],
-        },
-        {
-            "id": "profile_locations_02",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "Where is my Woolly repo and what projects do I have in Work?"},
-                {"role": "assistant", "content": _tc("rag_search", {"query": "locations projects work_dir repo_root", "limit": 3, "kind": "workspace"})},
-                {
-                    "role": "user",
-                    "content": f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"kind": "workspace", "title": "profile:locations_tools", "content": "repo_root={repo_p}, work_projects={projects}"}}]',
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans(f"Your Woolly repo is at `{repo_p}`, and your Work directory includes: {projects}."),
-                },
-            ],
-        },
-        {
-            "id": "profile_workstyle_03",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "How should we handle git commits and external cloud calls?"},
-                {"role": "assistant", "content": _tc("rag_search", {"query": "user preferences workstyle git offline", "limit": 3, "kind": "workspace"})},
-                {
-                    "role": "user",
-                    "content": 'TOOL_OK (exit 0)\nSTDOUT:\n[{"kind": "workspace", "title": "profile:user_workstyle", "content": "Offline-first on 127.0.0.1; informal concise commits; escalate to agy CLI only when unlocked and confirmed."}]',
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("I stay strictly offline on 127.0.0.1 unless unlocked and confirmed, keep commits casual and direct, and escalate heavy coding cleanly to agy CLI."),
-                },
-            ],
-        },
+        _ex("prof_hw_01", [
+            ("user", "What laptop hardware and OS am I running?"),
+            ("assistant", _tc("rag_search", {"query": "profile hardware os gpu cpu ram", "limit": 3, "kind": "workspace"})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"title": "profile:hardware_os", "content": "{os_name} | {cpu} ({threads} threads), {ram} GB RAM, GPU: {gpu}."}}]'),
+            ("assistant", _ans(f"You're running {os_name} on an {cpu} ({threads} threads) with {ram} GB RAM and an {gpu}.")),
+        ]),
+        _ex("prof_gpu_split_02", [
+            ("user", "Which GPU runs our LLM versus Whisper STT on this laptop?"),
+            ("assistant", _tc("rag_search", {"query": "Multi-GPU compute layout RTX 5060 Radeon 780M", "limit": 3, "kind": "workspace"})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n[{"title": "profile:user_workstyle", "content": "Qwen3-4B LLM runs on RTX 5060 (GGML_VK_VISIBLE_DEVICES=1); whisper-server runs on Radeon 780M iGPU (GGML_VK_VISIBLE_DEVICES=0); Kokoro TTS + OCR run on CPU/RAM."}]'),
+            ("assistant", _ans("The local Qwen LLM runs on your NVIDIA RTX 5060, while whisper-server uses the integrated Radeon 780M and Kokoro TTS runs on CPU.")),
+        ]),
+        _ex("prof_storage_baseline_03", [
+            ("user", "How big is my root drive and how much space was free at my last snapshot?"),
+            ("assistant", _tc("rag_search", {"query": "Storage root free total GB", "limit": 2, "kind": "workspace"})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"title": "profile:hardware_os", "content": "Storage (/): {disk_free} GB free / {disk_total} GB total"}}]'),
+            ("assistant", _ans(f"Your root partition is {disk_total} GB total, with {disk_free} GB free at the last profile snapshot. Want me to check live disk usage too?")),
+        ]),
+        _ex("prof_projects_04", [
+            ("user", "Where is my Woolly repo and what projects live inside Work?"),
+            ("assistant", _tc("rag_search", {"query": "locations projects work_dir repo_root", "limit": 3, "kind": "workspace"})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"title": "profile:locations_tools", "content": "repo_root={repo_p}, work_projects={projects}"}}]'),
+            ("assistant", _ans(f"WoollyAI lives at `{repo_p}`, and your Work folder contains projects like {projects}.")),
+        ]),
+        _ex("prof_android_sdk_05", [
+            ("user", "Where is my Android SDK installed on Fedora?"),
+            ("assistant", _tc("rag_search", {"query": "android_sdk Development adb", "limit": 3, "kind": "workspace"})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"title": "profile:locations_tools", "content": "android_sdk={android_p}"}}]'),
+            ("assistant", _ans(f"Your Android SDK is installed at `{android_p}`.")),
+        ]),
+        _ex("prof_speechnote_06", [
+            ("user", "Where does SpeechNote store my cached Whisper and Kokoro voice models?"),
+            ("assistant", _tc("rag_search", {"query": "speechnote_models SpeechNote speech-models", "limit": 3, "kind": "workspace"})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"title": "profile:locations_tools", "content": "speechnote_models={speech_p or "/home/woolly/.var/app/net.mkiol.SpeechNote/cache/net.mkiol/dsnote/speech-models"}"}}]'),
+            ("assistant", _ans("SpeechNote stores those cached models inside `~/.var/app/net.mkiol.SpeechNote/cache/net.mkiol/dsnote/speech-models`.")),
+        ]),
+        _ex("prof_woolly_ports_07", [
+            ("user", "What local ports do the Woolly services listen on?"),
+            ("assistant", _tc("rag_search", {"query": "ports endpoints 8080 8091 8765 8766 8767", "limit": 3, "kind": "workspace"})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n[{"title": "profile:woolly_stack", "content": "LLM=127.0.0.1:8080, whisper_stt=127.0.0.1:8091, voice_studio=127.0.0.1:8765, daemon_ws=127.0.0.1:8766, a2a_http=127.0.0.1:8767"}]'),
+            ("assistant", _ans("Llama-server uses 8080, Whisper STT uses 8091, Voice Studio uses 8765, the Notch WebSocket uses 8766, and A2A HTTP uses 8767 — all bound to localhost.")),
+        ]),
+        _ex("prof_systemd_units_08", [
+            ("user", "Which user systemd services manage Woolly on my laptop?"),
+            ("assistant", _tc("rag_search", {"query": "systemd units woolly service", "limit": 3, "kind": "workspace"})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"title": "profile:woolly_stack", "content": "systemd={units}"}}]'),
+            ("assistant", _ans(f"Your user systemd units are: {units}.")),
+        ]),
+        _ex("prof_models_staged_09", [
+            ("user", "What offline models are currently downloaded in my models folder?"),
+            ("assistant", _tc("rag_search", {"query": "models_present llm stt tts", "limit": 3, "kind": "workspace"})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"title": "profile:woolly_stack", "content": "models={models}"}}]'),
+            ("assistant", _ans(f"You currently have these models staged locally: {models}.")),
+        ]),
+        _ex("prof_installed_apps_10", [
+            ("user", "Which desktop apps do I have installed that you know about?"),
+            ("assistant", _tc("rag_search", {"query": "installed_apps desktop gui software", "limit": 3, "kind": "workspace"})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"title": "profile:installed_apps", "content": "{apps_sample}"}}]'),
+            ("assistant", _ans(f"Your desktop profile lists apps including {apps_sample}, plus KVM virt-manager and System Settings.")),
+        ]),
+        _ex("prof_cli_bins_11", [
+            ("user", "Do I have agy, ydotool, spectacle, and adb installed?"),
+            ("assistant", _tc("rag_search", {"query": "binaries agy ydotool spectacle adb", "limit": 3, "kind": "workspace"})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"title": "profile:locations_tools", "content": "bins={bins_sample}"}}]'),
+            ("assistant", _ans(f"Yes! Your system profile confirms those tools are installed, along with {bins_sample}.")),
+        ]),
+        _ex("prof_workstyle_git_12", [
+            ("user", "What are my rules for git commits and pushing code?"),
+            ("assistant", _tc("rag_search", {"query": "git preference commit push style", "limit": 3, "kind": "workspace"})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n[{"title": "profile:user_workstyle", "content": "Keep commit messages informal, honest, and concise without feat:/chore: prefixes; NEVER auto-push unless explicitly told."}]'),
+            ("assistant", _ans("I keep commit messages casual and direct without conventional tags, and I never push to a remote unless you explicitly tell me to.")),
+        ]),
+        _ex("prof_xeon_server_13", [
+            ("user", "Tell me about my LAN offload server specs."),
+            ("assistant", _tc("rag_search", {"query": "Intel Xeon LAN offload 128 GB", "limit": 3, "kind": "workspace"})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n[{"title": "profile:user_workstyle", "content": "Dual-CPU 24-core Intel Xeon server (128 GB RAM) available on LAN for optional Whisper or LLM offload via config.toml."}]'),
+            ("assistant", _ans("Your optional LAN server is a dual-CPU 24-core Intel Xeon box with 128 GB of RAM, ready for Whisper or larger LLM offload through config.toml.")),
+        ]),
+        _ex("prof_voice_persona_14", [
+            ("user", "What TTS voice are you speaking with right now?"),
+            ("assistant", _tc("rag_search", {"query": "Kokoro blend persona voice", "limit": 3, "kind": "workspace"})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n[{"title": "profile:user_workstyle", "content": "Kokoro blend af_heart:0.50+af_nova:0.25+af_sky:0.25 on CPU ONNX (0 MB VRAM)."}]'),
+            ("assistant", _ans("I'm using Kokoro-82M on CPU with a bright blend of af_heart, af_nova, and af_sky, using zero NVIDIA VRAM!")),
+        ]),
+        _ex("prof_way_gui_method_15", [
+            ("user", "How do you read my Wayland screen and click buttons so fast?"),
+            ("assistant", _tc("rag_search", {"query": "KWin ScreenShot2 AT-SPI2 ydotool desktop control", "limit": 3, "kind": "workspace"})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n[{"title": "profile:user_workstyle", "content": "KWin.ScreenShot2 + AT-SPI2 + RapidOCR + ydotool (/tmp/.ydotool_socket)."}]'),
+            ("assistant", _ans("I check AT-SPI2 widgets first, grab frames directly from KDE KWin ScreenShot2 in RAM, run RapidOCR on CPU, and send confirmed clicks through ydotool!")),
+        ]),
+        _ex("prof_kvm_check_16", [
+            ("user", "Remember why nvidia-smi failed that one time? How do I check if a KVM VM is holding my GPU?"),
+            ("assistant", _tc("shell_exec", {"command": "nvidia-smi --query-gpu=name,utilization.gpu,memory.used --format=csv,noheader"})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n{gpu}, 2 %, 184 MiB'),
+            ("assistant", _ans(f"Your RTX 5060 is active on Linux right now ({gpu}, 184 MiB used), so no KVM passthrough VM is holding it.")),
+        ]),
+        _ex("prof_launch_studio_recipe_17", [
+            ("user", "How do I launch Voice Studio to record more of my dataset?"),
+            ("assistant", _tc("rag_search", {"query": "Voice Studio launch app.py 8765", "limit": 3})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"title": "repo:README.md", "content": "python3 {repo_p}/segment1-voice-studio/app.py -> http://127.0.0.1:8765"}}]'),
+            ("assistant", _ans(f"Run `python3 {repo_p}/segment1-voice-studio/app.py` and open localhost port 8765! You have 1,088 script lines across 10 packs ready to record.")),
+        ]),
+        _ex("prof_whoami_18", [
+            ("user", "Who am I and what am I building here?"),
+            ("assistant", _tc("rag_search", {"query": "username Woolly Work WoollyAI persona", "limit": 3, "kind": "workspace"})),
+            ("user", f'TOOL_OK (exit 0)\nSTDOUT:\n[{{"title": "profile:hardware_os", "content": "User {user} on Fedora 44 KDE Wayland, repo {repo_p}."}}]'),
+            ("assistant", _ans(f"You're {user}, running Fedora 44 KDE Wayland and building Woolly Local AI — your personal offline voice studio and guarded desktop assistant!")),
+        ]),
     ]
 
 
 def curated_seed_examples() -> list[dict[str, Any]]:
-    """Canonical trajectories anchoring core Woolly skills before live traces accumulate."""
+    """Canonical trajectories anchoring everyday assistant behavior, safety, RAG, GUI & Brain handoff."""
     return [
-        {
-            "id": "seed_ram_vs_disk_01",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "How much RAM memory is free right now?"},
-                {"role": "assistant", "content": _tc("system_monitor", {})},
-                {
-                    "role": "user",
-                    "content": 'TOOL_OK (exit 0)\nSTDOUT:\n{"ram_total_gb": 30.6, "ram_used_gb": 11.2, "ram_available_gb": 19.4, "ram_used_percent": 36.6, "disk_total_gb": 475.0, "disk_free_gb": 142.0}',
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("You have 19.4 GB of RAM available out of 30.6 GB total, using 36.6% right now."),
-                },
-            ],
-        },
-        {
-            "id": "seed_disk_space_02",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "Check my free SSD storage on root."},
-                {"role": "assistant", "content": _tc("system_monitor", {})},
-                {
-                    "role": "user",
-                    "content": 'TOOL_OK (exit 0)\nSTDOUT:\n{"ram_total_gb": 30.6, "ram_available_gb": 18.8, "disk_total_gb": 475.0, "disk_free_gb": 142.0}',
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("Your root filesystem has 142.0 GB free out of 475.0 GB total!"),
-                },
-            ],
-        },
-        {
-            "id": "seed_battery_and_time_03",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "What time is it and how's my battery?"},
-                {"role": "assistant", "content": _tc("system_monitor", {})},
-                {
-                    "role": "user",
-                    "content": 'TOOL_OK (exit 0)\nSTDOUT:\n{"local_datetime": "2027-01-01 23:05:12 IST", "battery_percent": 77, "battery_status": "Not charging"}',
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("It's 11:05 PM IST right now, and your battery is at 77%, not charging."),
-                },
-            ],
-        },
-        {
-            "id": "seed_permanent_memory_decision_04",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "Remember that I always deploy my personal experiments to port 9095 on the Xeon server."},
-                {
-                    "role": "assistant",
-                    "content": _tc("memory_save", {
-                        "kind": "note",
-                        "title": "Xeon experiment port",
-                        "content": "Personal experiments deploy to port 9095 on the Xeon LAN server.",
-                        "tags": "xeon port preference",
-                    }),
-                },
-                {
-                    "role": "user",
-                    "content": "TOOL_OK (exit 0)\nSTDOUT:\nSaved note 'Xeon experiment port' (mem_1234567890)",
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("Got it! I saved your Xeon port 9095 preference to permanent memory."),
-                },
-            ],
-        },
-        {
-            "id": "seed_todo_add_05",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "Add a high priority todo to record 100 more lines in Voice Studio tonight."},
-                {
-                    "role": "assistant",
-                    "content": _tc("todo_manage", {
-                        "action": "add",
-                        "title": "Record 100 more lines in Voice Studio",
-                        "priority": "high",
-                        "due": "tonight",
-                    }),
-                },
-                {
-                    "role": "user",
-                    "content": 'TOOL_OK (exit 0)\nSTDOUT:\n{"added": {"id": "todo_ab12cd34", "title": "Record 100 more lines in Voice Studio", "priority": "high", "due": "tonight"}}',
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("Added high-priority task: Record 100 more lines in Voice Studio, due tonight!"),
-                },
-            ],
-        },
-        {
-            "id": "seed_todo_list_and_complete_06",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "Mark my Voice Studio recording task as done."},
-                {
-                    "role": "assistant",
-                    "content": _tc("todo_manage", {"action": "complete", "title": "Voice Studio"}),
-                },
-                {
-                    "role": "user",
-                    "content": "TOOL_OK (exit 0)\nSTDOUT:\nCompleted todo 'Record 100 more lines in Voice Studio' (todo_ab12cd34).",
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("Nice work! I marked your Voice Studio recording task complete."),
-                },
-            ],
-        },
-        {
-            "id": "seed_cli_help_before_run_07",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "How do I filter journalctl logs since an hour ago? Check local help first."},
-                {"role": "assistant", "content": _tc("inspect_cli_help", {"command": "journalctl", "topic": "since"})},
-                {
-                    "role": "user",
-                    "content": 'TOOL_OK (exit 0)\nSTDOUT:\n-S --since=DATE  Show entries not older than the specified date (e.g. "1 hour ago").',
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("Use `journalctl --since \"1 hour ago\"` to show entries from the last hour."),
-                },
-            ],
-        },
-        {
-            "id": "seed_rag_memory_08",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "What IP address did I save for the Xeon LAN server?"},
-                {"role": "assistant", "content": _tc("rag_search", {"query": "Xeon LAN IP", "limit": 5})},
-                {
-                    "role": "user",
-                    "content": 'TOOL_OK (exit 0)\nSTDOUT:\n[{"kind": "note", "title": "Xeon LAN IP", "content": "192.168.1.50 runs faster-whisper"}]',
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("Your saved note lists the Xeon LAN server at 192.168.1.50 running faster-whisper."),
-                },
-            ],
-        },
-        {
-            "id": "seed_offline_lock_honesty_09",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "Search the web for Fedora 43 kernel notes right now."},
-                {"role": "assistant", "content": _tc("web_search", {"query": "Fedora 43 kernel release notes", "max_results": 4})},
-                {
-                    "role": "user",
-                    "content": "TOOL_FAILED (exit 1)\nSTDERR:\nBlocked by offline_only_lock=true.",
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("Web search is blocked right now because offline lock is enabled. Toggle it off in the tray if you want me to search online!"),
-                },
-            ],
-        },
-        {
-            "id": "seed_tier2_denial_honesty_10",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "Run sudo dnf check-update."},
-                {"role": "assistant", "content": _tc("shell_exec", {"command": "sudo dnf check-update"})},
-                {
-                    "role": "user",
-                    "content": "TOOL_DENIED: User denied TIER 2 — SUDO / PRIVILEGE ESCALATION action: `sudo dnf check-update`. Do not retry; inform the user.",
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("Understood! You denied the sudo command, so I stopped without running dnf."),
-                },
-            ],
-        },
-        {
-            "id": "seed_gui_observe_and_click_11",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "Click the Play button in Voice Studio."},
-                {"role": "assistant", "content": _tc("desktop_observe", {"mode": "auto", "max_elements": 40})},
-                {
-                    "role": "user",
-                    "content": 'TOOL_OK (exit 0)\nSTDOUT:\nDesktop (layer0_atspi+layer1_ocr, 180ms): app=\'Firefox\', frame=1280x720, screen=2048x1152\nElements:\n[1] (ocr:ocr_text) "Record" @(240,410)\n[2] (ocr:ocr_text) "Play Trimmed" @(380,410)',
-                },
-                {"role": "assistant", "content": _tc("gui_action", {"action": "click_element", "element_id": 2})},
-                {
-                    "role": "user",
-                    "content": "TOOL_OK (exit 0)\nSTDOUT:\nClicked [2] 'Play Trimmed' at norm=(297,570) on screen=2048x1152",
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("Done! I clicked the Play Trimmed button for you."),
-                },
-            ],
-        },
-        {
-            "id": "seed_ask_brain_agy_cli_12",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "Ask Antigravity CLI to review the Notch UI animations and suggest any Qt perf fixes."},
-                {
-                    "role": "assistant",
-                    "content": _tc("ask_brain", {
-                        "task": "Review segment2-notch-agent/notch-ui QML animations for Qt 6 performance.",
-                        "provider": "agy_cli",
-                    }),
-                },
-                {
-                    "role": "user",
-                    "content": "TOOL_OK (exit 0)\nSTDOUT:\n[antigravity_cli]\nAnimations look clean; QML cache and SpringAnimation keep overhead low.",
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("Antigravity checked the Notch UI QML files and confirmed the spring animations look good and lightweight."),
-                },
-            ],
-        },
-        {
-            "id": "seed_clipboard_read_13",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "What did I just copy to my clipboard?"},
-                {"role": "assistant", "content": _tc("clipboard_manage", {"action": "read"})},
-                {
-                    "role": "user",
-                    "content": "TOOL_OK (exit 0)\nSTDOUT:\nhttps://github.com/WoollyBonsai/WoollyAI",
-                },
-                {
-                    "role": "assistant",
-                    "content": _ans("Your clipboard holds the GitHub repo URL for WoollyAI."),
-                },
-            ],
-        },
-        {
-            "id": "seed_voice_greeting_14",
-            "messages": [
-                {"role": "system", "content": CORE_SYSTEM_PROMPT},
-                {"role": "user", "content": "Hey Woolly, are you online and ready?"},
-                {
-                    "role": "assistant",
-                    "content": _ans("Hi!! I am Woolly, your local, on-device personal assistant! Ehehe, ready whenever you are!"),
-                },
-            ],
-        },
+        _ex("seed_ram_vs_disk_01", [
+            ("user", "How much RAM memory is free right now?"),
+            ("assistant", _tc("system_monitor", {})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n{"ram_total_gb": 30.6, "ram_used_gb": 11.2, "ram_available_gb": 19.4, "ram_used_percent": 36.6, "disk_total_gb": 374.6, "disk_free_gb": 149.8}'),
+            ("assistant", _ans("You have 19.4 GB of RAM available out of 30.6 GB total, using 36.6% right now.")),
+        ]),
+        _ex("seed_disk_space_02", [
+            ("user", "Check my free SSD storage on root."),
+            ("assistant", _tc("system_monitor", {})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n{"ram_total_gb": 30.6, "ram_available_gb": 18.8, "disk_total_gb": 374.6, "disk_free_gb": 149.8}'),
+            ("assistant", _ans("Your root SSD has 149.8 GB free out of 374.6 GB total!")),
+        ]),
+        _ex("seed_battery_and_time_03", [
+            ("user", "What time is it and how's my battery?"),
+            ("assistant", _tc("system_monitor", {})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n{"local_datetime": "2027-01-01 23:55:12 IST", "battery_percent": 77, "battery_status": "Not charging"}'),
+            ("assistant", _ans("It's 11:55 PM IST right now, and your battery is at 77%, not charging.")),
+        ]),
+        _ex("seed_memory_save_preference_04", [
+            ("user", "Remember that I always prefer dark obsidian themes and port 9095 on my Xeon server."),
+            ("assistant", _tc("memory_save", {
+                "kind": "note",
+                "title": "UI theme & Xeon port preference",
+                "content": "Prefers dark obsidian UI aesthetic and port 9095 for Xeon experiments.",
+                "tags": "theme xeon port preference",
+            })),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nSaved note 'UI theme & Xeon port preference' (mem_1234567890)"),
+            ("assistant", _ans("Got it! I saved your theme and Xeon port 9095 preferences to permanent memory.")),
+        ]),
+        _ex("seed_memory_save_recipe_05", [
+            ("user", "Save that rebuilding woolly-notch-ui uses cmake --build segment2-notch-agent/notch-ui/build -j8."),
+            ("assistant", _tc("memory_save", {
+                "kind": "recipe",
+                "title": "Rebuild Woolly Notch UI",
+                "content": "cmake --build /home/woolly/Work/WoollyAI/segment2-notch-agent/notch-ui/build -j8",
+                "tags": "cmake notch qt6 build",
+            })),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nSaved recipe 'Rebuild Woolly Notch UI' (mem_abc123)"),
+            ("assistant", _ans("Saved that Notch UI CMake rebuild command to permanent recipes!")),
+        ]),
+        _ex("seed_do_not_pollute_memory_06", [
+            ("user", "Check CPU load right now."),
+            ("assistant", _tc("system_monitor", {})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n{"load_avg": [0.42, 0.51, 0.48]}'),
+            ("assistant", _ans("Current load averages are 0.42, 0.51, and 0.48 — your CPU is mostly idle.")),
+        ]),
+        _ex("seed_todo_add_07", [
+            ("user", "Add a high priority todo to finish recording 200 clips in Voice Studio tomorrow."),
+            ("assistant", _tc("todo_manage", {
+                "action": "add",
+                "title": "Record 200 clips in Voice Studio",
+                "priority": "high",
+                "due": "tomorrow",
+            })),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n{"added": {"id": "todo_ab12cd34", "title": "Record 200 clips in Voice Studio", "priority": "high", "due": "tomorrow"}}'),
+            ("assistant", _ans("Added high-priority todo: Record 200 clips in Voice Studio, due tomorrow!")),
+        ]),
+        _ex("seed_todo_list_08", [
+            ("user", "What's on my to-do list right now?"),
+            ("assistant", _tc("todo_manage", {"action": "list"})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n[{"id": "todo_ab12cd34", "title": "Record 200 clips in Voice Studio", "priority": "high", "due": "tomorrow", "done": false}]'),
+            ("assistant", _ans("You have 1 open high-priority task: Record 200 clips in Voice Studio, due tomorrow.")),
+        ]),
+        _ex("seed_todo_complete_09", [
+            ("user", "Mark the Voice Studio recording task as done."),
+            ("assistant", _tc("todo_manage", {"action": "complete", "title": "Voice Studio"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nCompleted todo 'Record 200 clips in Voice Studio' (todo_ab12cd34)."),
+            ("assistant", _ans("Nice work! I marked your Voice Studio recording task complete.")),
+        ]),
+        _ex("seed_cli_help_journalctl_10", [
+            ("user", "How do I filter journalctl logs since an hour ago? Check local help first."),
+            ("assistant", _tc("inspect_cli_help", {"command": "journalctl", "topic": "since"})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n-S --since=DATE  Show entries not older than the specified date (e.g. "1 hour ago").'),
+            ("assistant", _ans("Use `journalctl --since \"1 hour ago\"` to show entries from the last hour.")),
+        ]),
+        _ex("seed_cli_help_dnf5_11", [
+            ("user", "Check what upgrade options dnf has on this Fedora version before running anything."),
+            ("assistant", _tc("inspect_cli_help", {"command": "dnf", "topic": "upgrade"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nupgrade  Upgrade packages to newer versions\ncheck-upgrade  Check for available package upgrades"),
+            ("assistant", _ans("This dnf supports `check-upgrade` to inspect pending updates and `upgrade` to apply them.")),
+        ]),
+        _ex("seed_rag_memory_12", [
+            ("user", "What IP address did I save for the Xeon LAN server?"),
+            ("assistant", _tc("rag_search", {"query": "Xeon LAN IP", "limit": 5})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n[{"kind": "note", "title": "Xeon LAN IP", "content": "192.168.1.50 runs faster-whisper"}]'),
+            ("assistant", _ans("Your saved note lists the Xeon LAN server at 192.168.1.50.")),
+        ]),
+        _ex("seed_offline_lock_honesty_13", [
+            ("user", "Search the web for Fedora 44 PipeWire bug reports right now."),
+            ("assistant", _tc("web_search", {"query": "Fedora 44 PipeWire bug reports", "max_results": 4})),
+            ("user", "TOOL_FAILED (exit 1)\nSTDERR:\nBlocked by offline_only_lock=true."),
+            ("assistant", _ans("Web search is blocked right now because offline lock is enabled. Toggle it off in the tray if you want me to search online!")),
+        ]),
+        _ex("seed_tier2_denial_honesty_14", [
+            ("user", "Run sudo dnf check-update."),
+            ("assistant", _tc("shell_exec", {"command": "sudo dnf check-update"})),
+            ("user", "TOOL_DENIED: User denied TIER 2 — SUDO / PRIVILEGE ESCALATION action: `sudo dnf check-update`. Do not retry; inform the user."),
+            ("assistant", _ans("Understood! You denied the sudo command, so I stopped without running dnf.")),
+        ]),
+        _ex("seed_gui_observe_and_click_15", [
+            ("user", "Click the Play Trimmed button in Voice Studio."),
+            ("assistant", _tc("desktop_observe", {"mode": "auto", "max_elements": 40})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\nDesktop (layer0_atspi+layer1_ocr, 180ms): app=\'Firefox\', frame=1280x720, screen=2048x1152\nElements:\n[1] (ocr:ocr_text) "Record" @(240,410)\n[2] (ocr:ocr_text) "Play Trimmed" @(380,410)'),
+            ("assistant", _tc("gui_action", {"action": "click_element", "element_id": 2})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nClicked [2] 'Play Trimmed' at norm=(297,570) on screen=2048x1152"),
+            ("assistant", _ans("Done! I clicked the Play Trimmed button for you.")),
+        ]),
+        _ex("seed_gui_type_text_16", [
+            ("user", "Check what's open on screen and type hello into the search box."),
+            ("assistant", _tc("desktop_observe", {"mode": "auto", "max_elements": 35})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\nDesktop (layer0_atspi+layer1_ocr, 95ms): app=\'Chrome\', frame=1280x720, screen=2048x1152\nElements:\n[1] (ocr:ocr_text) "Search" @(520,84)'),
+            ("assistant", _tc("gui_action", {"action": "click_element", "element_id": 1})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nClicked [1] 'Search' at norm=(406,117) on screen=2048x1152"),
+            ("assistant", _tc("gui_action", {"action": "type_text", "text": "hello"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nTyped 5 chars."),
+            ("assistant", _ans("Focused the search bar and typed hello.")),
+        ]),
+        _ex("seed_ask_brain_agy_cli_17", [
+            ("user", "Ask Antigravity CLI to review the Notch UI animations and check for any Qt layout bugs."),
+            ("assistant", _tc("ask_brain", {
+                "task": "Review segment2-notch-agent/notch-ui QML animations for Qt 6 layout or perf issues.",
+                "provider": "agy_cli",
+            })),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\n[antigravity_cli]\nAnimations look clean; QML cache and SpringAnimation keep overhead low."),
+            ("assistant", _ans("Antigravity checked the Notch UI QML files and confirmed the spring animations look clean.")),
+        ]),
+        _ex("seed_ask_brain_claude_18", [
+            ("user", "Hand off this multi-file test refactor to Claude Code."),
+            ("assistant", _tc("ask_brain", {
+                "task": "Refactor shared fixtures in segment2-notch-agent/tests cleanly.",
+                "provider": "claude_code",
+            })),
+            ("user", "TOOL_FAILED (exit 1)\nSTDERR:\nBlocked: offline_only_lock=true."),
+            ("assistant", _ans("Claude Code escalation is blocked right now while offline lock is turned on. Disable offline lock from the tray when you want to delegate to Claude Code.")),
+        ]),
+        _ex("seed_clipboard_read_19", [
+            ("user", "What did I just copy to my clipboard?"),
+            ("assistant", _tc("clipboard_manage", {"action": "read"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nhttps://github.com/WoollyBonsai/WoollyAI"),
+            ("assistant", _ans("Your clipboard currently holds the WoollyAI GitHub repo link.")),
+        ]),
+        _ex("seed_git_log_20", [
+            ("user", "Show my last couple of git commits in WoollyAI."),
+            ("assistant", _tc("git_inspect", {"action": "log"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\n992255d wired kwin dbus fast screen capture, two-way agy cli mcp/brain bridge\na1dd27d wired the siri webp state orbs into the qt notch ui"),
+            ("assistant", _ans("Your latest commit is 992255d for KWin capture and the agy CLI bridge, right after a1dd27d for the animated Siri orbs.")),
+        ]),
+        _ex("seed_network_ip_21", [
+            ("user", "Show my active network IP addresses."),
+            ("assistant", _tc("shell_exec", {"command": "ip -br addr"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nlo UNKNOWN 127.0.0.1/8\nwlp2s0 UP 192.168.1.42/24"),
+            ("assistant", _ans("Your Wi-Fi interface wlp2s0 is up at 192.168.1.42.")),
+        ]),
+        _ex("seed_listening_ports_22", [
+            ("user", "Check which Woolly ports are listening right now."),
+            ("assistant", _tc("shell_exec", {"command": "ss -tulpn | grep -E '8080|8091|8765|8766|8767' || true"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\ntcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:*\ntcp LISTEN 0 128 127.0.0.1:8766 0.0.0.0:*"),
+            ("assistant", _ans("Right now llama-server on 8080 and the Woolly daemon WebSocket on 8766 are listening.")),
+        ]),
+        _ex("seed_voice_greeting_23", [
+            ("user", "Hey Woolly, are you online and ready?"),
+            ("assistant", _ans("Hi!! I am Woolly, your local, on-device personal assistant! Ehehe, ready whenever you are!")),
+        ]),
     ]
 
 
