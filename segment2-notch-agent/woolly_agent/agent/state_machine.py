@@ -287,6 +287,7 @@ class AgentOrchestrator:
 
                 if exec_res.ok:
                     consecutive_failures = 0
+                    last_tool_error = None
                     obs = f"TOOL_OK (exit 0)\nSTDOUT:\n{exec_res.stdout}"
                 else:
                     consecutive_failures += 1
