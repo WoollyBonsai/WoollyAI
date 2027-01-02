@@ -7,7 +7,7 @@ Type=simple
 WorkingDirectory=__WOOLLY_ROOT__
 Environment=GGML_VK_VISIBLE_DEVICES=1
 ExecStart=__WOOLLY_ROOT__/models/llama.cpp/build/bin/llama-server \
-  -m __WOOLLY_ROOT__/models/llm/Qwen3-4B-Instruct-2507-UD-Q4_K_XL.gguf \
+  -m __WOOLLY_ROOT__/models/llm/woolly-qwen3-4b-Q4_K_M.gguf \
   --host 127.0.0.1 \
   --port 8080 \
   -c 8192 \

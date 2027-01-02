@@ -206,14 +206,17 @@ class TieredMemoryStore:
         return count
 
     def search(self, query: str, limit: int = 5, kind: str | None = None) -> list[MemoryItem]:
-        clean = " ".join(tok for tok in query.replace('"', " ").replace("'", " ").split() if len(tok) >= 2)
+        stop = {"what", "which", "where", "when", "who", "how", "runs", "this", "that", "these", "the", "for", "with", "and", "from", "into", "your", "my", "is", "are", "on", "in", "to", "of", "vs", "right", "now"}
+        raw_tokens = re.findall(r"[a-zA-Z0-9_]{2,}", query)
+        filtered = [t for t in raw_tokens if t.lower() not in stop] or raw_tokens
+        clean = " ".join(filtered)
         if not clean:
             return self.recent(limit=limit, kind=kind)
         cache_key = f"{clean}::{limit}::{kind or '*'}"
         if cache_key in self._hot_cache:
             return self._hot_cache[cache_key]
 
-        fts_expr = " OR ".join(f'"{t}"*' for t in clean.split()[:10])
+        fts_expr = " OR ".join(f'"{t}"*' for t in filtered[:10])
         candidate_limit = max(limit * 4, 20)
         if kind:
             rows = self._conn.execute(

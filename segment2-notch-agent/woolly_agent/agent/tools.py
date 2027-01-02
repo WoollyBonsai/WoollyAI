@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 if TYPE_CHECKING:
     from ..a2a.brain_router import BrainRouter
@@ -49,6 +49,12 @@ class FsWriteArgs(BaseModel):
 class GitInspectArgs(BaseModel):
     action: str = Field(default="status", pattern="^(status|diff|log)$")
     cwd: str | None = None
+
+    @field_validator("action", mode="before")
+    @classmethod
+    def _norm_action(cls, v: Any) -> Any:
+        s = str(v).strip().lower()
+        return {"commits": "log", "history": "log", "show": "log", "changes": "diff"}.get(s, s)
 
 
 class SystemMonitorArgs(BaseModel):
@@ -123,10 +129,41 @@ class PrintManageArgs(BaseModel):
     page_range: str = ""
     job_id: str = ""
 
+    @field_validator("action", mode="before")
+    @classmethod
+    def _norm_action(cls, v: Any) -> Any:
+        s = str(v).strip().lower()
+        return {
+            "list": "list_jobs",
+            "queue": "list_jobs",
+            "jobs": "list_jobs",
+            "check": "status",
+            "query": "status",
+            "print": "print_file",
+            "cancel": "cancel_job",
+        }.get(s, s)
+
 
 class PowerManageArgs(BaseModel):
     action: str = Field(..., pattern="^(get|set_profile|lock_screen)$")
     profile: str = Field(default="", pattern="^(|power-saver|balanced|performance)$")
+
+    @field_validator("action", mode="before")
+    @classmethod
+    def _norm_action(cls, v: Any) -> Any:
+        s = str(v).strip().lower()
+        return {
+            "query": "get",
+            "status": "get",
+            "check": "get",
+            "current": "get",
+            "get_profile": "get",
+            "get_status": "get",
+            "read": "get",
+            "set": "set_profile",
+            "switch": "set_profile",
+            "lock": "lock_screen",
+        }.get(s, s)
 
 
 class ExternalMcpCallArgs(BaseModel):
@@ -240,17 +277,28 @@ class ToolRegistry:
     def tool_descriptions_text(self) -> str:
         lines = []
         for name, model in self.SCHEMAS.items():
-            fields = ", ".join(
-                f'"{k}": <{(v.annotation.__name__ if hasattr(v.annotation, "__name__") else str(v.annotation))}>'
-                for k, v in model.model_fields.items()
-            )
-            lines.append(f"- {name}: {{{fields}}}")
+            parts = []
+            for k, v in model.model_fields.items():
+                pat = next((getattr(m, "pattern", None) for m in v.metadata if getattr(m, "pattern", None)), None)
+                if isinstance(pat, str) and pat.startswith("^(") and pat.endswith(")$"):
+                    hint = pat[2:-2]
+                else:
+                    hint = v.annotation.__name__ if hasattr(v.annotation, "__name__") else str(v.annotation)
+                parts.append(f'"{k}": <{hint}>')
+            lines.append(f"- {name}: {{{', '.join(parts)}}}")
         return "\n".join(lines)
 
     def validate_args(self, tool_name: str, raw_args: dict[str, Any] | str) -> BaseModel:
         if tool_name not in self.SCHEMAS:
             raise ValueError(f"Unknown tool '{tool_name}'. Allowed: {self.tool_names}")
-        data = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+        if isinstance(raw_args, str):
+            text = raw_args.strip() or "{}"
+            try:
+                data = json.loads(text)
+            except json.JSONDecodeError:
+                data, _ = json.JSONDecoder().raw_decode(text)
+        else:
+            data = raw_args
         if not isinstance(data, dict):
             raise ValueError("Tool arguments must decode to a JSON object")
         return self.SCHEMAS[tool_name].model_validate(data)

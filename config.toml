@@ -22,8 +22,8 @@ scripts_dir = "segment1-voice-studio/scripts_library"
 [llm]
 # Local llama-server endpoint (127.0.0.1 by default; point to Xeon LAN IP if offloading)
 base_url = "http://127.0.0.1:8080"
-model_path = "models/llm/Qwen3-4B-Instruct-2507-UD-Q4_K_XL.gguf"
-model_name = "Qwen3-4B-Instruct-2507"
+model_path = "models/llm/woolly-qwen3-4b-Q4_K_M.gguf"
+model_name = "woolly-qwen3-4b"
 context_length = 8192
 gpu_layers = 99
 reasoning_off = true
