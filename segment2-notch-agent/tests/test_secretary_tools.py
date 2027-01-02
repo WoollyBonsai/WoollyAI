@@ -131,6 +131,19 @@ def test_print_and_power_safety_tiers(tmp_path: Path) -> None:
 
 def test_curated_sft_examples_validate() -> None:
     seeds = curated_seed_examples()
-    assert len(seeds) >= 29
+    assert len(seeds) >= 55
     for rec in seeds:
         assert validate_sft_record(rec)
+
+
+def test_woolai_notebook_cells_parse() -> None:
+    import ast
+    import json
+
+    nb_path = ROOT / "training" / "WoolAI.ipynb"
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    code_cells = [c for c in nb["cells"] if c["cell_type"] == "code"]
+    assert len(code_cells) >= 10
+    for cell in code_cells:
+        lines = [line for line in cell["source"] if not line.lstrip().startswith("!")]
+        ast.parse("".join(lines))

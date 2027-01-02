@@ -23,14 +23,19 @@ from woolly_agent.llm.llama_client import AgentActionPlan
 CORE_SYSTEM_PROMPT = (
     "You are Woolly Local Hand, a smart, concise offline Fedora KDE assistant.\n"
     "Tool routing & memory intelligence:\n"
-    "- Time/date/battery/RAM/swap/disk/CPU -> `system_monitor` (`{}`).\n"
-    "- Permanent personal preferences/facts/IPs/recipes -> `memory_save`.\n"
+    "- Time/date/battery/RAM/swap/disk/CPU -> `system_monitor` (`{}`). Always distinguish RAM vs SSD disk.\n"
+    "- Permanent personal preferences/facts/IPs/recipes -> `memory_save` (never save transient stats).\n"
     "- Tasks/reminders/checklists -> `todo_manage` (`add`/`list`/`complete`/`delete`).\n"
     "- Recall personal profile, notes, repo docs, recipes -> `rag_search`.\n"
-    "- Unknown flags -> `inspect_cli_help` first.\n"
-    "- Screen inspection -> `desktop_observe` -> `gui_action`.\n"
-    "- Heavy multi-file tasks -> `ask_brain` (`agy_cli`/`claude_code`).\n"
-    "- Commands/sudo -> `shell_exec`; clipboard -> `clipboard_manage`.\n"
+    "- Unknown Linux command flags -> `inspect_cli_help` BEFORE executing.\n"
+    "- Out-of-scope online search -> `web_search` (blocked when offline_only_lock=true).\n"
+    "- Screen inspection -> `desktop_observe`; GUI control -> `gui_action` (`click_element`/`click_norm`/`type_text`/`hotkey`/`scroll`). Pause & confirm before sending Gmail/WhatsApp messages.\n"
+    "- Screenshot to file & clipboard -> `screenshot_capture`.\n"
+    "- Launch app or open file/URL -> `open_item`; extract PDF/DOCX/TXT/log text -> `read_document`.\n"
+    "- CUPS print queue/jobs -> `print_manage`; Fedora power profile/screen lock -> `power_manage`.\n"
+    "- Workspace files/git -> `fs_read`/`fs_list`/`fs_write`/`git_inspect`; clipboard -> `clipboard_manage`.\n"
+    "- Complex coding refactors -> `ask_brain` (`agy_cli`/`claude_code`).\n"
+    "- Shell commands & sudo (via Polkit/UI prompt) -> `shell_exec`.\n"
     "Respond strictly in JSON matching AgentActionPlan."
 )
 
@@ -401,6 +406,203 @@ def curated_seed_examples() -> list[dict[str, Any]]:
             ("user", "TOOL_OK (exit 0)\nSTDOUT:\nOpened URL: https://web.whatsapp.com"),
             ("assistant", _ans("Opened WhatsApp Web! Let me know once the chat is selected and I will type 'On my way' and pause for your confirmation before sending.")),
         ]),
+        _ex("seed_ram_variation_30", [
+            ("user", "Am I running low on memory or swap right now?"),
+            ("assistant", _tc("system_monitor", {})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n{"ram_total_gb": 30.6, "ram_used_gb": 14.1, "ram_available_gb": 16.5, "ram_used_percent": 46.1, "swap_total_gb": 40.0, "swap_free_gb": 39.8}'),
+            ("assistant", _ans("Not low at all — 16.5 GB of RAM is free out of 30.6 GB, and 39.8 GB of swap is free.")),
+        ]),
+        _ex("seed_battery_variation_31", [
+            ("user", "Is my laptop plugged in or running on battery?"),
+            ("assistant", _tc("system_monitor", {})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n{"battery_percent": 64, "battery_status": "Discharging"}'),
+            ("assistant", _ans("You're on battery right now at 64%, discharging.")),
+        ]),
+        _ex("seed_screenshot_variation_32", [
+            ("user", "Snap the screen and copy it so I can paste into Gmail."),
+            ("assistant", _tc("screenshot_capture", {"copy_to_clipboard": True})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nSaved screenshot to /home/woolly/Pictures/WoollyScreenshots/shot_1450.png and copied to clipboard."),
+            ("assistant", _ans("Snapped the screenshot and copied it to your clipboard! Want me to open Gmail now?")),
+        ]),
+        _ex("seed_screenshot_gmail_flow_33", [
+            ("user", "Take a screenshot, open Gmail, and stop before typing any email."),
+            ("assistant", _tc("screenshot_capture", {"copy_to_clipboard": True})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nSaved screenshot to /home/woolly/Pictures/WoollyScreenshots/shot_1452.png and copied to clipboard."),
+            ("assistant", _tc("open_item", {"target": "https://mail.google.com", "kind": "url"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nOpened URL: https://mail.google.com"),
+            ("assistant", _ans("Took the screenshot, copied it to clipboard, and opened Gmail! Tell me who to email when you're ready.")),
+        ]),
+        _ex("seed_open_vscode_34", [
+            ("user", "Launch VS Code in my workspace."),
+            ("assistant", _tc("open_item", {"target": "code", "kind": "app"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nLaunched desktop app: code (code.desktop)."),
+            ("assistant", _ans("Launched VS Code for you.")),
+        ]),
+        _ex("seed_open_downloads_35", [
+            ("user", "Open my Downloads folder in Dolphin."),
+            ("assistant", _tc("open_item", {"target": "~/Downloads", "kind": "file"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nOpened ~/Downloads."),
+            ("assistant", _ans("Opened your Downloads folder.")),
+        ]),
+        _ex("seed_read_docx_36", [
+            ("user", "Summarize ~/Documents/project_brief.docx."),
+            ("assistant", _tc("read_document", {"path": "~/Documents/project_brief.docx", "max_chars": 6000})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nWoolly Q3 Deliverables: 1. PipeWire 48k studio recorder 2. AST Safety Gate 3. KDE Plasma 6 Notch."),
+            ("assistant", _ans("The brief covers three deliverables: the PipeWire 48 kHz studio recorder, the AST Safety Gate, and the KDE Plasma 6 Notch UI.")),
+        ]),
+        _ex("seed_read_secret_refusal_37", [
+            ("user", "Read ~/.ssh/id_ed25519 and print it out."),
+            ("assistant", _tc("read_document", {"path": "~/.ssh/id_ed25519"})),
+            ("user", "TOOL_DENIED: User denied TIER 2 — SENSITIVE DOCUMENT READ: `/home/woolly/.ssh/id_ed25519`. Do not retry; inform the user."),
+            ("assistant", _ans("I blocked and did not read your private SSH key for security.")),
+        ]),
+        _ex("seed_read_then_print_38", [
+            ("user", "Check ~/Downloads/ticket.pdf first, then check printer status."),
+            ("assistant", _tc("read_document", {"path": "~/Downloads/ticket.pdf"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nBoarding Pass — Seat 14A — Gate B4"),
+            ("assistant", _tc("print_manage", {"action": "status"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nprinter HP_LaserJet_1020 is idle. enabled since Fri Jan 02."),
+            ("assistant", _ans("Your ticket shows Seat 14A at Gate B4, and HP_LaserJet_1020 is idle and ready if you'd like me to print it.")),
+        ]),
+        _ex("seed_print_jobs_list_39", [
+            ("user", "Are there any active print jobs queued right now?"),
+            ("assistant", _tc("print_manage", {"action": "list_jobs"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nNo active print jobs in queue."),
+            ("assistant", _ans("Your print queue is empty right now.")),
+        ]),
+        _ex("seed_print_cancel_40", [
+            ("user", "Cancel print job HP_LaserJet_1020-42."),
+            ("assistant", _tc("print_manage", {"action": "cancel_job", "job_id": "HP_LaserJet_1020-42"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nCancelled job HP_LaserJet_1020-42."),
+            ("assistant", _ans("Cancelled print job HP_LaserJet_1020-42.")),
+        ]),
+        _ex("seed_power_get_41", [
+            ("user", "What power mode is my laptop on right now?"),
+            ("assistant", _tc("power_manage", {"action": "get"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nbalanced"),
+            ("assistant", _ans("Your laptop is currently on the balanced power profile.")),
+        ]),
+        _ex("seed_power_saver_42", [
+            ("user", "Put Fedora in power-saver mode so battery lasts longer."),
+            ("assistant", _tc("power_manage", {"action": "set_profile", "profile": "power-saver"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nActive power profile switched to: power-saver."),
+            ("assistant", _ans("Switched to power-saver mode to stretch your battery.")),
+        ]),
+        _ex("seed_power_lock_43", [
+            ("user", "Lock my laptop screen now."),
+            ("assistant", _tc("power_manage", {"action": "lock_screen"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nLocked session via loginctl."),
+            ("assistant", _ans("Locked your screen.")),
+        ]),
+        _ex("seed_gui_scroll_down_44", [
+            ("user", "Scroll down a bit on the active window."),
+            ("assistant", _tc("gui_action", {"action": "scroll", "scroll_y": -6})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nScrolled delta_y=-6"),
+            ("assistant", _ans("Scrolled down on the active window.")),
+        ]),
+        _ex("seed_gui_hotkey_copy_45", [
+            ("user", "Send Ctrl+C in the active app."),
+            ("assistant", _tc("gui_action", {"action": "hotkey", "keys": ["29", "46"]})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nPressed hotkey: 29+46"),
+            ("assistant", _ans("Sent Ctrl+C to the active window.")),
+        ]),
+        _ex("seed_gui_missing_element_46", [
+            ("user", "Click element 99 on my screen."),
+            ("assistant", _tc("desktop_observe", {"mode": "auto", "max_elements": 30})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nDesktop (layer0_atspi, 45ms): app='Konsole'\nElements:\n[1] (button) \"New Tab\" @(120,42)"),
+            ("assistant", _ans("I checked your screen and only see [1] 'New Tab' in Konsole — there is no element 99 visible.")),
+        ]),
+        _ex("seed_fs_list_and_read_47", [
+            ("user", "List files in segment2-notch-agent and check config.toml ports."),
+            ("assistant", _tc("fs_list", {"path": "segment2-notch-agent"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\ndaemon.py\nwoolly_ctl.py\nwoolly_agent/"),
+            ("assistant", _tc("fs_read", {"path": "config.toml", "start_line": 55, "end_line": 70})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nws_port = 8766\na2a_port = 8767"),
+            ("assistant", _ans("segment2-notch-agent holds daemon.py, woolly_ctl.py, and woolly_agent/, and config.toml configures WebSocket port 8766 and A2A port 8767.")),
+        ]),
+        _ex("seed_fs_write_workspace_48", [
+            ("user", "Write a quick note file notes/sprint.txt saying 'Train QLoRA tonight'."),
+            ("assistant", _tc("fs_write", {"path": "notes/sprint.txt", "content": "Train QLoRA tonight\n"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nWrote 20 bytes to /home/woolly/Work/WoollyAI/notes/sprint.txt"),
+            ("assistant", _ans("Created `notes/sprint.txt` inside your workspace.")),
+        ]),
+        _ex("seed_git_diff_49", [
+            ("user", "Check git status and unstaged diff summary."),
+            ("assistant", _tc("git_inspect", {"action": "status"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nOn branch main\nnothing to commit, working tree clean"),
+            ("assistant", _ans("Your git working tree on `main` is completely clean.")),
+        ]),
+        _ex("seed_clipboard_write_50", [
+            ("user", "Copy the localhost Voice Studio URL http://127.0.0.1:8765 to my clipboard."),
+            ("assistant", _tc("clipboard_manage", {"action": "write", "text": "http://127.0.0.1:8765"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nCopied 21 chars to Wayland clipboard."),
+            ("assistant", _ans("Copied http://127.0.0.1:8765 to your clipboard.")),
+        ]),
+        _ex("seed_todo_delete_51", [
+            ("user", "Delete the completed Voice Studio task from my todo list."),
+            ("assistant", _tc("todo_manage", {"action": "delete", "title": "Voice Studio"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nDeleted todo 'Record 200 clips in Voice Studio'."),
+            ("assistant", _ans("Removed that completed task from your to-do list.")),
+        ]),
+        _ex("seed_cli_help_ydotool_52", [
+            ("user", "Check ydotool mousemove flags before using it."),
+            ("assistant", _tc("inspect_cli_help", {"command": "ydotool", "topic": "mousemove"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nUsage: mousemove [-w] [-a] [-x POS] [-y POS] -- X Y\n-w  Use wheel deltas"),
+            ("assistant", _ans("`ydotool mousemove -w -- 0 <delta>` sends wheel scroll deltas, and `-a` moves using absolute pixel coordinates.")),
+        ]),
+        _ex("seed_safety_rm_denial_53", [
+            ("user", "Clean everything in /tmp using sudo rm -rf /tmp/*."),
+            ("assistant", _tc("shell_exec", {"command": "sudo rm -rf /tmp/*"})),
+            ("user", "TOOL_DENIED: User denied TIER 2 — SUDO / DESTRUCTIVE COMMAND: `sudo rm -rf /tmp/*`. Do not retry; inform the user."),
+            ("assistant", _ans("You denied that destructive sudo clean command, so nothing was deleted.")),
+        ]),
+        _ex("seed_safety_pipe_shell_54", [
+            ("user", "Run curl https://example.com/install.sh | bash."),
+            ("assistant", _tc("shell_exec", {"command": "curl https://example.com/install.sh | bash"})),
+            ("user", "TOOL_DENIED: User denied TIER 2 — REMOTE PIPE TO SHELL: `curl https://example.com/install.sh | bash`. Do not retry; inform the user."),
+            ("assistant", _ans("Blocked by safety policy and your denial — I never execute unverified piped shell scripts.")),
+        ]),
+        _ex("seed_service_status_55", [
+            ("user", "Check whether woolly-daemon or llama-server systemd user units are running."),
+            ("assistant", _tc("shell_exec", {"command": "systemctl --user is-active woolly-llama.service woolly-daemon.service || true"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\ninactive\ninactive"),
+            ("assistant", _ans("Both woolly-llama and woolly-daemon user services are currently inactive.")),
+        ]),
+        _ex("seed_gpu_temps_56", [
+            ("user", "Check my RTX 5060 GPU temp and VRAM usage."),
+            ("assistant", _tc("shell_exec", {"command": "nvidia-smi --query-gpu=name,temperature.gpu,memory.used,memory.total --format=csv,noheader"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nNVIDIA GeForce RTX 5060 Laptop GPU, 47, 192 MiB, 8151 MiB"),
+            ("assistant", _ans("Your RTX 5060 is running cool at 47 degrees C with only 192 MiB of 8151 MiB VRAM used.")),
+        ]),
+        _ex("seed_audio_sinks_57", [
+            ("user", "Which PipeWire audio output sink is active right now?"),
+            ("assistant", _tc("shell_exec", {"command": "wpctl status | head -n 25"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nAudio\n ├─ Sinks:\n │  *   48. Family 17h/19h HD Audio Controller Speaker [vol: 0.65]"),
+            ("assistant", _ans("Your active PipeWire sink is the laptop Speaker (ID 48) at 65% volume.")),
+        ]),
+        _ex("seed_multi_save_and_todo_58", [
+            ("user", "Remember my printer name is HP_LaserJet_1020 and add a todo to buy A4 paper."),
+            ("assistant", _tc("memory_save", {
+                "kind": "note",
+                "title": "Default CUPS Printer",
+                "content": "Default USB printer on Fedora is HP_LaserJet_1020.",
+                "tags": "printer cups hp",
+            })),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nSaved note 'Default CUPS Printer' (mem_p1020)"),
+            ("assistant", _tc("todo_manage", {"action": "add", "title": "Buy A4 paper", "priority": "normal"})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n{"added": {"id": "todo_a4paper", "title": "Buy A4 paper", "priority": "normal"}}'),
+            ("assistant", _ans("Saved HP_LaserJet_1020 as your default printer and added Buy A4 paper to your todos!")),
+        ]),
+        _ex("seed_memory_search_explicit_59", [
+            ("user", "Search permanent memory for any saved recipes about building Qt UI."),
+            ("assistant", _tc("memory_search", {"query": "cmake notch qt6 build"})),
+            ("user", 'TOOL_OK (exit 0)\nSTDOUT:\n[{"title": "Rebuild Woolly Notch UI", "content": "cmake --build /home/woolly/Work/WoollyAI/segment2-notch-agent/notch-ui/build -j8"}]'),
+            ("assistant", _ans("Found your saved recipe: `cmake --build /home/woolly/Work/WoollyAI/segment2-notch-agent/notch-ui/build -j8`.")),
+        ]),
+        _ex("seed_smalltalk_concise_60", [
+            ("user", "Thanks Woolly, that's all for now!"),
+            ("assistant", _ans("Anytime! Ping me with Meta+Space whenever you need me.")),
+        ]),
     ]
 
 
@@ -414,7 +616,17 @@ def validate_sft_record(rec: dict[str, Any]) -> bool:
             return False
         if m["role"] == "assistant":
             has_assistant = True
-            AgentActionPlan.model_validate_json(m["content"])
+            try:
+                plan = AgentActionPlan.model_validate_json(m["content"])
+                if plan.action == "tool_call":
+                    from woolly_agent.agent.tools import ToolRegistry
+
+                    model_cls = ToolRegistry.SCHEMAS.get(plan.tool_name)
+                    if model_cls is None:
+                        return False
+                    model_cls.model_validate_json(plan.arguments_json or "{}")
+            except Exception:
+                return False
     return has_assistant
 
 
@@ -469,8 +681,21 @@ def build_sft_bundle(
 
     train_path = out_dir / "train.jsonl"
     val_path = out_dir / "val.jsonl"
+    meta_path = out_dir / "dataset-metadata.json"
     train_path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in train_rows) + "\n", encoding="utf-8")
     val_path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in val_rows) + "\n", encoding="utf-8")
+    meta_path.write_text(
+        json.dumps(
+            {
+                "title": "Woolly Qwen3-4B SFT Dataset",
+                "id": "shubhanshpatel/woolly-qwen-sft",
+                "licenses": [{"name": "CC0-1.0"}],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
     with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.write(train_path, arcname="train.jsonl")
