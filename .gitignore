@@ -30,4 +30,7 @@ CMakeFiles/
 
 # Secrets & local overrides
 .env
+.token
+*.token
+.kaggle/
 *.local.toml
