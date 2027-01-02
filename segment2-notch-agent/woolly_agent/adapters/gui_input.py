@@ -38,6 +38,10 @@ class GUIInputAdapter(ABC):
     def hotkey(self, keys: list[str]) -> None:
         raise NotImplementedError
 
+    def scroll(self, delta_y: int) -> None:
+        """Scroll vertically (positive = down, negative = up) when supported."""
+        return None
+
 
 class YdotoolWaylandInputAdapter(GUIInputAdapter):
     """Fedora Wayland input adapter backed by `ydotool` (`/dev/uinput`)."""
@@ -65,6 +69,10 @@ class YdotoolWaylandInputAdapter(GUIInputAdapter):
     def hotkey(self, keys: list[str]) -> None:
         subprocess.run([self.ydotool_bin, "key", *keys], check=True, env=self._env())
 
+    def scroll(self, delta_y: int) -> None:
+        # ydotool mousemove -w scrolls wheel (-y scrolls down on Wayland evdev)
+        subprocess.run([self.ydotool_bin, "mousemove", "-w", "--", "0", str(int(delta_y))], check=True, env=self._env())
+
 
 class MockGUIInputAdapter(GUIInputAdapter):
     """Records GUI actions deterministically for unit tests without touching real mouse/keyboard."""
@@ -81,3 +89,6 @@ class MockGUIInputAdapter(GUIInputAdapter):
 
     def hotkey(self, keys: list[str]) -> None:
         self.history.append(GUIActionRecord("hotkey", "+".join(keys)))
+
+    def scroll(self, delta_y: int) -> None:
+        self.history.append(GUIActionRecord("scroll", str(int(delta_y))))

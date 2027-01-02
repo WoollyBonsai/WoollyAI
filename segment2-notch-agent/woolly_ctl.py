@@ -62,6 +62,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("toggle", help="Toggle Notch UI (D-Bus -> WS fallback)")
     sub.add_parser("listen", help="Start voice listening")
+    sub.add_parser("dictate", help="Voice-type directly into active window via virtual keyboard")
     sub.add_parser("stop", help="Stop listening / cancel turn")
     sub.add_parser("greet", help="Play Woolly kawaii startup greeting")
     sub.add_parser("status", help="Check local Woolly ports and systemd units")
@@ -78,6 +79,8 @@ def main() -> None:
     elif args.cmd == "listen":
         if not trigger_dbus("Listen"):
             asyncio.run(ws_send({"type": "start_listening", "mode": "toggle"}))
+    elif args.cmd == "dictate":
+        asyncio.run(ws_send({"type": "start_dictation"}, wait_response=True))
     elif args.cmd == "stop":
         asyncio.run(ws_send({"type": "stop_listening"}))
     elif args.cmd == "greet":

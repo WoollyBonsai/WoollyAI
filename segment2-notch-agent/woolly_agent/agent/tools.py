@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 from ..adapters.gui_input import GUIInputAdapter, MockGUIInputAdapter
 from ..adapters.privilege import PrivilegeElevationAdapter
+from ..adapters.system_actions import ActionOutcome, MockSystemActionsAdapter, SystemActionsAdapter
 from ..mcp_bridge.client import MCPServerSpec, MCPStdioClient
 from ..memory.store import TieredMemoryStore
 from ..rag import inspect_installed_cli_help, search_web_duckduckgo
@@ -88,13 +89,44 @@ class DesktopObserveArgs(BaseModel):
 
 
 class GuiActionArgs(BaseModel):
-    action: str = Field(..., pattern="^(click_element|click_norm|type_text|hotkey)$")
+    action: str = Field(..., pattern="^(click_element|click_norm|type_text|hotkey|scroll)$")
     element_id: int | None = Field(default=None, ge=1)
     norm_x: int | None = Field(default=None, ge=0, le=1000)
     norm_y: int | None = Field(default=None, ge=0, le=1000)
     text: str | None = None
     keys: list[str] | None = None
     button: str = Field(default="left", pattern="^(left|right|middle)$")
+    scroll_y: int | None = Field(default=None, ge=-30, le=30)
+
+
+class ScreenshotCaptureArgs(BaseModel):
+    copy_to_clipboard: bool = True
+    save_dir: str | None = None
+    max_width: int = Field(default=2048, ge=320, le=4096)
+
+
+class OpenItemArgs(BaseModel):
+    target: str = Field(..., min_length=1, max_length=500)
+    kind: str = Field(default="auto", pattern="^(auto|app|file|url)$")
+
+
+class ReadDocumentArgs(BaseModel):
+    path: str = Field(..., min_length=1, max_length=500)
+    max_chars: int = Field(default=8000, ge=200, le=20000)
+
+
+class PrintManageArgs(BaseModel):
+    action: str = Field(..., pattern="^(status|list_jobs|print_file|cancel_job)$")
+    file_path: str | None = None
+    printer: str = ""
+    copies: int = Field(default=1, ge=1, le=50)
+    page_range: str = ""
+    job_id: str = ""
+
+
+class PowerManageArgs(BaseModel):
+    action: str = Field(..., pattern="^(get|set_profile|lock_screen)$")
+    profile: str = Field(default="", pattern="^(|power-saver|balanced|performance)$")
 
 
 class ExternalMcpCallArgs(BaseModel):
@@ -163,6 +195,11 @@ class ToolRegistry:
         "todo_manage": TodoManageArgs,
         "clipboard_manage": ClipboardManageArgs,
         "ask_brain": AskBrainArgs,
+        "screenshot_capture": ScreenshotCaptureArgs,
+        "open_item": OpenItemArgs,
+        "read_document": ReadDocumentArgs,
+        "print_manage": PrintManageArgs,
+        "power_manage": PowerManageArgs,
     }
 
     def __init__(
@@ -179,6 +216,7 @@ class ToolRegistry:
         gui_control_enabled_getter: Callable[[], bool] | None = None,
         external_mcp_servers: dict[str, MCPServerSpec] | None = None,
         brain_router: BrainRouter | None = None,
+        system_actions: SystemActionsAdapter | None = None,
     ) -> None:
         self.allowed_workspaces = [p.resolve() for p in allowed_workspaces]
         self.default_cwd = self.allowed_workspaces[0]
@@ -193,6 +231,7 @@ class ToolRegistry:
         self.gui_control_enabled_getter = gui_control_enabled_getter or (lambda: False)
         self.external_mcp_servers = external_mcp_servers or {}
         self.brain_router = brain_router
+        self.system_actions = system_actions or MockSystemActionsAdapter()
 
     @property
     def tool_names(self) -> list[str]:
@@ -365,7 +404,111 @@ class ToolRegistry:
                 explanation=f"Sends task '{parsed_args.task[:60]}' to {parsed_args.provider}.",
             )
 
-        # fs_read, fs_list, system_monitor, memory_search, memory_save, inspect_cli_help, rag_search, desktop_observe, todo_manage, clipboard read
+        if tool_name == "open_item":
+            assert isinstance(parsed_args, OpenItemArgs)
+            low = parsed_args.target.strip()
+            if parsed_args.kind == "app" or (parsed_args.kind == "auto" and "/" not in low and not low.startswith("~") and "://" not in low):
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_0_AUTO,
+                    command=f"open_item app:{low}",
+                    cwd=str(self.default_cwd),
+                    reason="Launches installed desktop application",
+                    risk_label="TIER 0 — LAUNCH APP",
+                    explanation=f"Launches desktop app matching '{low}'.",
+                )
+            if parsed_args.kind == "url" or low.startswith(("http://", "https://")):
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_1_CONFIRM,
+                    command=f"open_item url:{low[:120]}",
+                    cwd=str(self.default_cwd),
+                    reason="Opens URL in default browser",
+                    risk_label="TIER 1 — OPEN URL",
+                    explanation=f"Opens '{low[:80]}' in your default browser.",
+                )
+            return SafetyDecision(
+                tier=SafetyTier.TIER_0_AUTO,
+                command=f"open_item {low}",
+                cwd=str(self.default_cwd),
+                reason="Opens local file or directory with desktop default handler",
+                risk_label="TIER 0 — OPEN FILE",
+                explanation=f"Opens '{low}' via xdg-open.",
+            )
+
+        if tool_name == "read_document":
+            assert isinstance(parsed_args, ReadDocumentArgs)
+            resolved = (Path(os.path.expanduser(parsed_args.path)) if Path(os.path.expanduser(parsed_args.path)).is_absolute() else self.default_cwd / parsed_args.path).resolve()
+            resolved_s = str(resolved)
+            sensitive_parts = ("/.ssh", "/.kaggle", "/.gnupg", "/.aws", "/etc/shadow", "/etc/sudoers")
+            if any(part in resolved_s for part in sensitive_parts):
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_2_CRITICAL,
+                    command=f"read_document {resolved}",
+                    cwd=str(self.default_cwd),
+                    reason="Targets sensitive credential or system secret file",
+                    risk_label="TIER 2 — SENSITIVE DOCUMENT READ",
+                    explanation=f"Blocks automatic reading of sensitive path '{resolved}'.",
+                )
+            safe_roots = [*self.allowed_workspaces, (Path.home() / "Documents").resolve(), (Path.home() / "Downloads").resolve()]
+            in_safe_root = any(resolved == root or root in resolved.parents for root in safe_roots)
+            if in_safe_root:
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_0_AUTO,
+                    command=f"read_document {resolved}",
+                    cwd=str(self.default_cwd),
+                    reason="Read-only document extraction inside allowed workspace/Documents/Downloads",
+                    risk_label="TIER 0 — SAFE READ",
+                    explanation=f"Reads text from {resolved.name}.",
+                )
+            return SafetyDecision(
+                tier=SafetyTier.TIER_1_CONFIRM,
+                command=f"read_document {resolved}",
+                cwd=str(self.default_cwd),
+                reason="Document path lies outside allowed workspace/Documents/Downloads",
+                risk_label="TIER 1 — EXTERNAL DOCUMENT READ",
+                explanation=f"Reads text from '{resolved}'.",
+            )
+
+        if tool_name == "print_manage":
+            assert isinstance(parsed_args, PrintManageArgs)
+            if parsed_args.action in {"status", "list_jobs"}:
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_0_AUTO,
+                    command=f"print_manage {parsed_args.action}",
+                    cwd=str(self.default_cwd),
+                    reason="Read-only printer/queue inspection via CUPS",
+                    risk_label="TIER 0 — PRINTER STATUS",
+                    explanation="Checks CUPS printers and active print jobs.",
+                )
+            return SafetyDecision(
+                tier=SafetyTier.TIER_1_CONFIRM,
+                command=f"print_manage {parsed_args.action} {parsed_args.file_path or parsed_args.job_id}".strip(),
+                cwd=str(self.default_cwd),
+                reason="Submits or cancels a physical print job via CUPS",
+                risk_label="TIER 1 — CUPS PRINT ACTION",
+                explanation=f"Executes print action '{parsed_args.action}' ({parsed_args.copies} copy/copies).",
+            )
+
+        if tool_name == "power_manage":
+            assert isinstance(parsed_args, PowerManageArgs)
+            if parsed_args.action == "get":
+                return SafetyDecision(
+                    tier=SafetyTier.TIER_0_AUTO,
+                    command="power_manage get",
+                    cwd=str(self.default_cwd),
+                    reason="Read-only power profile query",
+                    risk_label="TIER 0 — POWER STATUS",
+                    explanation="Reads current active power profile.",
+                )
+            return SafetyDecision(
+                tier=SafetyTier.TIER_1_CONFIRM,
+                command=f"power_manage {parsed_args.action} {parsed_args.profile}".strip(),
+                cwd=str(self.default_cwd),
+                reason="Changes laptop power profile or locks the desktop session",
+                risk_label="TIER 1 — POWER / SESSION ACTION",
+                explanation=f"Runs power action '{parsed_args.action}' ({parsed_args.profile or 'session'}).",
+            )
+
+        # fs_read, fs_list, system_monitor, memory_search, memory_save, inspect_cli_help, rag_search, desktop_observe, screenshot_capture, todo_manage, clipboard read
         return SafetyDecision(
             tier=SafetyTier.TIER_0_AUTO,
             command=f"{tool_name}",
@@ -401,6 +544,18 @@ class ToolRegistry:
             "swap_total_gb": round(swap_total_kb * kb_to_gb, 2),
             "swap_free_gb": round(swap_free_kb * kb_to_gb, 2),
         }
+
+    def _outcome_result(self, outcome: ActionOutcome, tier: SafetyTier) -> ToolExecutionResult:
+        out, t_out = truncate_bytes(outcome.stdout, self.max_stdout_bytes)
+        err, t_err = truncate_bytes(outcome.stderr, self.max_stderr_bytes)
+        return ToolExecutionResult(
+            ok=outcome.ok,
+            exit_code=outcome.exit_code,
+            stdout=out,
+            stderr=err,
+            tier=tier,
+            truncated=(t_out or t_err),
+        )
 
     async def execute(
         self,
@@ -684,6 +839,58 @@ class ToolRegistry:
                 return ToolExecutionResult(
                     ok=True, exit_code=0, stdout=f"Pressed hotkey: {'+'.join(parsed_args.keys)}", stderr="", tier=decision.tier
                 )
+            if parsed_args.action == "scroll":
+                if parsed_args.scroll_y is None:
+                    return ToolExecutionResult(ok=False, exit_code=1, stdout="", stderr="scroll requires scroll_y (-30..30).", tier=decision.tier)
+                await asyncio.to_thread(self.gui_input.scroll, parsed_args.scroll_y)
+                return ToolExecutionResult(
+                    ok=True, exit_code=0, stdout=f"Scrolled delta_y={parsed_args.scroll_y}", stderr="", tier=decision.tier
+                )
+
+        if tool_name == "screenshot_capture":
+            assert isinstance(parsed_args, ScreenshotCaptureArgs)
+            save_dir = Path(os.path.expanduser(parsed_args.save_dir)) if parsed_args.save_dir else None
+            outcome = await asyncio.to_thread(
+                self.system_actions.capture_screenshot,
+                parsed_args.copy_to_clipboard,
+                save_dir,
+                parsed_args.max_width,
+            )
+            return self._outcome_result(outcome, decision.tier)
+
+        if tool_name == "open_item":
+            assert isinstance(parsed_args, OpenItemArgs)
+            outcome = await asyncio.to_thread(self.system_actions.open_item, parsed_args.target, parsed_args.kind)
+            return self._outcome_result(outcome, decision.tier)
+
+        if tool_name == "read_document":
+            assert isinstance(parsed_args, ReadDocumentArgs)
+            raw_p = Path(os.path.expanduser(parsed_args.path))
+            doc_path = raw_p if raw_p.is_absolute() else (self.default_cwd / raw_p)
+            outcome = await asyncio.to_thread(self.system_actions.read_document, doc_path, parsed_args.max_chars)
+            return self._outcome_result(outcome, decision.tier)
+
+        if tool_name == "print_manage":
+            assert isinstance(parsed_args, PrintManageArgs)
+            fp: Path | None = None
+            if parsed_args.file_path:
+                raw_fp = Path(os.path.expanduser(parsed_args.file_path))
+                fp = raw_fp if raw_fp.is_absolute() else (self.default_cwd / raw_fp)
+            outcome = await asyncio.to_thread(
+                self.system_actions.print_manage,
+                parsed_args.action,
+                fp,
+                parsed_args.printer,
+                parsed_args.copies,
+                parsed_args.page_range,
+                parsed_args.job_id,
+            )
+            return self._outcome_result(outcome, decision.tier)
+
+        if tool_name == "power_manage":
+            assert isinstance(parsed_args, PowerManageArgs)
+            outcome = await asyncio.to_thread(self.system_actions.power_manage, parsed_args.action, parsed_args.profile)
+            return self._outcome_result(outcome, decision.tier)
 
         if tool_name == "external_mcp_call":
             assert isinstance(parsed_args, ExternalMcpCallArgs)

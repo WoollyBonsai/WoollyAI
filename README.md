@@ -114,19 +114,25 @@ python3 /home/woolly/Work/WoollyAI/segment2-notch-agent/woolly_ctl.py toggle
 Useful CLI subcommands:
 ```bash
 python3 segment2-notch-agent/woolly_ctl.py toggle
+python3 segment2-notch-agent/woolly_ctl.py dictate   # voice-type directly into active window via ydotool
 python3 segment2-notch-agent/woolly_ctl.py ask "check disk space and git status"
 python3 segment2-notch-agent/woolly_ctl.py offline-lock on
 ```
 
 ---
 
-### Voice Feedback (Kokoro-82M TTS) & Offline/Online RAG
+### Voice Feedback (Kokoro-82M TTS), Virtual Secretary & RAG
 - **Voice (`[tts]`):** Configured to use **Kokoro-82M** (`af_sky` by default) on CPU ONNX (`0 MB` GPU VRAM) with Markdown-to-speech cleaning and automatic stop-on-listen barge-in.
 - **Grounded Lookup & Desktop Perception Tools:**
   - `inspect_cli_help`: Reads live `--help` / `man` output from installed system binaries and caches into local SQLite RAG.
   - `rag_search`: Searches notes, recipes, repo docs, and cached CLI docs offline via SQLite FTS5 + lexical cosine ranking.
   - `web_search`: Opt-in web lookup (strictly blocked whenever `offline_only_lock = true`), caching snippets into local RAG.
-  - `desktop_observe` & `gui_action`: Layered AT-SPI2 + RapidOCR (`0 MB` VRAM) desktop observation and SafetyGate-guarded Wayland `ydotool` input.
+  - `desktop_observe` & `gui_action`: Layered AT-SPI2 + RapidOCR (`0 MB` VRAM) desktop observation and SafetyGate-guarded Wayland `ydotool` input (click, type, hotkey, scroll).
+- **Virtual Secretary / Intern Tools (SafetyGate-Guarded):**
+  - `screenshot_capture`: Captures a KWin/Spectacle Wayland screenshot and copies PNG straight to clipboard (`wl-copy`).
+  - `open_item`: Fuzzy-launches desktop apps (`gtk-launch`) or opens files/URLs (`xdg-open`).
+  - `read_document`: Extracts text from `.pdf` (`pdftotext`), `.docx`, `.txt`, `.md`, and logs.
+  - `print_manage` & `power_manage`: Inspects/submits/cancels CUPS print jobs (`lpstat`, `lp`, `cancel`) and switches Fedora power profiles (`power-saver`, `balanced`, `performance`) or locks the session.
 
 ### Fine-Tuning the Local Assistant (`Qwen3-4B-Instruct-2507` QLoRA on Kaggle 2× T4)
 1. Verified agent trajectories log automatically to `data/agent_memory/traces.jsonl`.
@@ -134,7 +140,7 @@ python3 segment2-notch-agent/woolly_ctl.py offline-lock on
    ```bash
    python3 segment2-notch-agent/training/build_sft_dataset.py
    ```
-3. Upload `woolly_kaggle_qwen_bundle.zip` to Kaggle (`GPU T4 x2`) and run `segment2-notch-agent/training/kaggle_train_qwen_lora.ipynb`, then convert the merged checkpoint to GGUF (`Q4_K_M`) for `llama-server`.
+3. Open `segment2-notch-agent/training/WoolAI.ipynb` (synced to Kaggle `WoolAI` notebook for `GPU T4 x2`), upload the dataset bundle, and run cells manually to fine-tune Qwen3-4B (`Q4_K_M` GGUF) and/or Whisper Turbo (`CTranslate2 FP16`).
 
 ---
 

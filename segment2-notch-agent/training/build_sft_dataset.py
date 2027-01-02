@@ -360,6 +360,47 @@ def curated_seed_examples() -> list[dict[str, Any]]:
             ("user", "Hey Woolly, are you online and ready?"),
             ("assistant", _ans("Hi!! I am Woolly, your local, on-device personal assistant! Ehehe, ready whenever you are!")),
         ]),
+        _ex("seed_screenshot_clipboard_24", [
+            ("user", "Take a screenshot right now and copy it to my clipboard so I can paste it in Discord."),
+            ("assistant", _tc("screenshot_capture", {"copy_to_clipboard": True})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nSaved screenshot to /home/woolly/Pictures/WoollyScreenshots/woolly_shot_20270102.png and copied PNG to clipboard."),
+            ("assistant", _ans("Done! Grabbed the screenshot and copied it to your clipboard, ready to paste.")),
+        ]),
+        _ex("seed_open_app_chrome_25", [
+            ("user", "Open Google Chrome for me."),
+            ("assistant", _tc("open_item", {"target": "google-chrome", "kind": "app"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nLaunched desktop app: google-chrome (google-chrome.desktop)."),
+            ("assistant", _ans("Opened Google Chrome for you.")),
+        ]),
+        _ex("seed_read_document_pdf_26", [
+            ("user", "Read ~/Documents/notes.pdf and tell me the main takeaway."),
+            ("assistant", _tc("read_document", {"path": "~/Documents/notes.pdf"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nWoolly Sprint Plan: Finish Segment 1 voice recordings and run Kaggle 2x T4 QLoRA training."),
+            ("assistant", _ans("Your notes say the main focus is finishing Segment 1 voice recordings and running the Kaggle 2x T4 QLoRA training.")),
+        ]),
+        _ex("seed_print_file_hp_27", [
+            ("user", "Print ~/Downloads/lab_report.pdf on HP_LaserJet_1020."),
+            ("assistant", _tc("print_manage", {
+                "action": "print_file",
+                "file_path": "~/Downloads/lab_report.pdf",
+                "printer": "HP_LaserJet_1020",
+                "copies": 1,
+            })),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nSubmitted print job request id is HP_LaserJet_1020-42 (1 file(s))."),
+            ("assistant", _ans("Sent lab_report.pdf to HP_LaserJet_1020 as job 42.")),
+        ]),
+        _ex("seed_power_profile_28", [
+            ("user", "Switch my laptop to performance power mode."),
+            ("assistant", _tc("power_manage", {"action": "set_profile", "profile": "performance"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nActive power profile switched to: performance."),
+            ("assistant", _ans("Switched your Fedora power profile to performance mode.")),
+        ]),
+        _ex("seed_whatsapp_send_confirm_29", [
+            ("user", "Open WhatsApp Web in Chrome, compose a message saying 'On my way' to Mom, and ask before sending."),
+            ("assistant", _tc("open_item", {"target": "https://web.whatsapp.com", "kind": "url"})),
+            ("user", "TOOL_OK (exit 0)\nSTDOUT:\nOpened URL: https://web.whatsapp.com"),
+            ("assistant", _ans("Opened WhatsApp Web! Let me know once the chat is selected and I will type 'On my way' and pause for your confirmation before sending.")),
+        ]),
     ]
 
 

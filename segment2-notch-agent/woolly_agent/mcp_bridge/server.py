@@ -16,6 +16,7 @@ if __package__ in (None, ""):
     from woolly_agent.adapters.gui_input import YdotoolWaylandInputAdapter
     from woolly_agent.adapters.privilege import LinuxPolkitAdapter
     from woolly_agent.adapters.screen import create_screen_adapter
+    from woolly_agent.adapters.system_actions import FedoraKDEActionsAdapter
     from woolly_agent.agent.tools import ToolRegistry
     from woolly_agent.config import load_config
     from woolly_agent.memory.audit import AuditLogger
@@ -27,6 +28,7 @@ else:
     from ..adapters.gui_input import YdotoolWaylandInputAdapter
     from ..adapters.privilege import LinuxPolkitAdapter
     from ..adapters.screen import create_screen_adapter
+    from ..adapters.system_actions import FedoraKDEActionsAdapter
     from ..agent.tools import ToolRegistry
     from ..config import load_config
     from ..memory.audit import AuditLogger
@@ -185,9 +187,10 @@ def main() -> None:
     sg = SafetyGate(allowed_workspaces=cfg.allowed_workspaces)
     mem = TieredMemoryStore(cfg.memory_db_path)
     audit = AuditLogger(cfg.audit_log_path)
+    screen_adapter = create_screen_adapter(cfg.vision_backend)
     perception = CascadedDesktopPerception(
         atspi_adapter=AtspiWaylandTreeAdapter(),
-        screen_adapter=create_screen_adapter(cfg.vision_backend),
+        screen_adapter=screen_adapter,
         max_width=cfg.vision_max_width,
     )
     tools = ToolRegistry(
@@ -201,6 +204,7 @@ def main() -> None:
         perception=perception,
         gui_input=YdotoolWaylandInputAdapter(),
         gui_control_enabled_getter=lambda: cfg.gui_control_enabled,
+        system_actions=FedoraKDEActionsAdapter(screen_adapter=screen_adapter),
     )
     server = LocalMCPServer(tools=tools, audit=audit)
     asyncio.run(server.serve_stdio())

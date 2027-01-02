@@ -32,6 +32,7 @@ from woolly_agent.adapters.audio_input import AudioInputAdapter, create_audio_in
 from woolly_agent.adapters.gui_input import YdotoolWaylandInputAdapter
 from woolly_agent.adapters.privilege import LinuxPolkitAdapter
 from woolly_agent.adapters.screen import SpectacleWaylandAdapter, create_screen_adapter
+from woolly_agent.adapters.system_actions import FedoraKDEActionsAdapter
 from woolly_agent.agent.state_machine import AgentOrchestrator
 from woolly_agent.agent.tools import ToolRegistry
 from woolly_agent.config import AgentConfig, load_config
@@ -70,9 +71,10 @@ class WoollyDaemon:
         self.safety_gate = SafetyGate(allowed_workspaces=cfg.allowed_workspaces)
         self.elevation = LinuxPolkitAdapter()
         self._offline_lock = cfg.offline_only_lock
+        screen_adapter = create_screen_adapter(cfg.vision_backend)
         self.perception = CascadedDesktopPerception(
             atspi_adapter=AtspiWaylandTreeAdapter(),
-            screen_adapter=create_screen_adapter(cfg.vision_backend),
+            screen_adapter=screen_adapter,
             max_width=cfg.vision_max_width,
         )
         self.gui_input = YdotoolWaylandInputAdapter()
@@ -98,6 +100,7 @@ class WoollyDaemon:
             gui_control_enabled_getter=lambda: self.cfg.gui_control_enabled,
             external_mcp_servers=self.mcp_servers,
             brain_router=self.brain_router,
+            system_actions=FedoraKDEActionsAdapter(screen_adapter=screen_adapter),
         )
         self.llm = llm or LlamaServerClient(
             base_url=cfg.llm_base_url,
@@ -141,6 +144,7 @@ class WoollyDaemon:
         self.ws_clients: set[ServerConnection] = set()
         self.pending_confirms: dict[str, asyncio.Future[tuple[bool, str | None]]] = {}
         self.is_listening = False
+        self.is_dictation = False
         self.active_turn_task: asyncio.Task | None = None
         self.loop: asyncio.AbstractEventLoop | None = None
 
@@ -191,11 +195,12 @@ class WoollyDaemon:
         finally:
             self.pending_confirms.pop(req_id, None)
 
-    async def start_listening(self) -> None:
+    async def start_listening(self, dictation: bool = False) -> None:
         if self.is_listening:
             return
         await self.tts.stop()
         self.is_listening = True
+        self.is_dictation = dictation
         self.vad.reset()
         assert self.loop is not None
 
@@ -249,18 +254,39 @@ class WoollyDaemon:
         if not self.is_listening:
             return
         self.is_listening = False
+        dictation_mode = self.is_dictation
+        self.is_dictation = False
         pcm = self.audio_input.stop_stream()
         await self.broadcast({
             "type": "state_changed",
             "state": "thinking",
             "mode": "offline_local",
             "brain_provider": "none",
-            "status_text": "",
+            "status_text": "Typing dictation..." if dictation_mode else "",
             "offline_only_lock": self.orchestrator.offline_only_lock,
         })
         loop = asyncio.get_running_loop()
         transcript = await self.streamer.finish(loop, final_pcm=pcm)
         if not transcript:
+            await self.broadcast({
+                "type": "state_changed",
+                "state": "idle",
+                "mode": "offline_local",
+                "brain_provider": "none",
+                "status_text": "Ready",
+                "offline_only_lock": self.orchestrator.offline_only_lock,
+            })
+            return
+        if dictation_mode:
+            if self.cfg.gui_control_enabled:
+                try:
+                    await asyncio.to_thread(self.gui_input.type_text, transcript)
+                    reply = f"Typed into active window: {transcript}"
+                except Exception as exc:
+                    reply = f"Dictation typing failed: {exc}\n\nTranscript: {transcript}"
+            else:
+                reply = f"Voice-type disabled (`[gui_control].enabled = false`). Transcript:\n{transcript}"
+            await self.broadcast({"type": "response_done", "markdown": reply, "tools_used": ["gui_action"]})
             await self.broadcast({
                 "type": "state_changed",
                 "state": "idle",
@@ -281,7 +307,9 @@ class WoollyDaemon:
             if self.tts.enabled and self.cfg.tts_startup_greeting:
                 self._tts_task = asyncio.create_task(self.tts.synthesize_and_play(self.cfg.tts_startup_greeting))
         elif mtype == "start_listening":
-            await self.start_listening()
+            await self.start_listening(dictation=bool(msg.get("dictate", False)))
+        elif mtype == "start_dictation":
+            await self.start_listening(dictation=True)
         elif mtype == "stop_listening":
             await self.stop_listening_and_run()
         elif mtype == "submit_text":
