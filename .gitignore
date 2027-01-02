@@ -4,6 +4,7 @@ models/*
 data/*
 !data/.gitkeep
 assets/fetched_raw/
+Kaggle_Export/
 
 # Python
 __pycache__/
